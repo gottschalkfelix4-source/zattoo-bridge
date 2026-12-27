@@ -114,14 +114,7 @@ export async function createApplication(options: CreateApplicationOptions): Prom
     logger,
     EpgService.cachePath(dataDir, sourceKind),
   );
-  const ffmpeg = new FfmpegRunner(
-    () => configStore.get().ffmpegPath,
-    logger,
-    () => ({
-      target: configStore.get().upscaleTarget,
-      encoder: configStore.get().upscaleEncoder,
-    }),
-  );
+  const ffmpeg = new FfmpegRunner(() => configStore.get().ffmpegPath, logger);
   const streams = new StreamService(tuners, adapter, ffmpeg, configStore, logger);
   const runtime = new Runtime({ configStore, credentials, adapter, channels, epg, ffmpeg, tuners, logger });
 

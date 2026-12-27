@@ -32,8 +32,6 @@ export const AppConfigSchema = z.object({
   ffmpegPath: z.string().trim().min(1).max(500),
   providerUrl: httpUrlSchema,
   streamStartTimeoutSec: z.number().int().min(5).max(90),
-  upscaleTarget: z.enum(['off', '1080p', '1440p', '2160p']),
-  upscaleEncoder: z.enum(['qsv', 'vaapi', 'software']),
 });
 
 export type AppConfig = z.infer<typeof AppConfigSchema>;
@@ -53,8 +51,6 @@ export const SettingsUpdateSchema = z
     ffmpegPath: z.string().trim().min(1).max(500),
     providerUrl: httpUrlSchema,
     streamStartTimeoutSec: z.number().int().min(5).max(90),
-    upscaleTarget: z.enum(['off', '1080p', '1440p', '2160p']),
-    upscaleEncoder: z.enum(['qsv', 'vaapi', 'software']),
   })
   .partial()
   .strict();
@@ -82,8 +78,6 @@ function createDefaultConfig(): AppConfig {
     ffmpegPath: process.env.FFMPEG_PATH?.trim() || 'ffmpeg',
     providerUrl: 'https://zattoo.com',
     streamStartTimeoutSec: 25,
-    upscaleTarget: 'off',
-    upscaleEncoder: 'qsv',
   };
 }
 

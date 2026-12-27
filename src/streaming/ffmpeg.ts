@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import type { ResolvedStream, UpscaleSettings, UpscaleTarget } from '../domain/types.js';
+import type { ResolvedStream } from '../domain/types.js';
 import { AppError } from '../errors.js';
 import type { Logger } from '../util/logger.js';
 import { redactSensitive } from '../util/logger.js';
@@ -12,13 +12,7 @@ export interface FfmpegStatus {
   error: string | null;
 }
 
-const UPSCALE_HEIGHTS: Record<Exclude<UpscaleTarget, 'off'>, number> = {
-  '1080p': 1080,
-  '1440p': 1440,
-  '2160p': 2160,
-};
-
-export function buildFfmpegArgs(stream: ResolvedStream, upscale?: UpscaleSettings): string[] {
+export function buildFfmpegArgs(stream: ResolvedStream): string[] {
   if (stream.streamType === 'demo' || stream.url.startsWith('demo://')) {
     return [
       '-hide_banner', '-loglevel', 'warning', '-nostdin', '-re',
@@ -32,12 +26,6 @@ export function buildFfmpegArgs(stream: ResolvedStream, upscale?: UpscaleSetting
   }
 
   const args = ['-hide_banner', '-loglevel', 'warning', '-nostdin', '-fflags', '+genpts'];
-  const upscaling = Boolean(upscale && upscale.target !== 'off');
-  if (upscaling && upscale?.encoder === 'qsv') {
-    args.push('-init_hw_device', 'qsv=hw');
-  } else if (upscaling && upscale?.encoder === 'vaapi') {
-    args.push('-vaapi_device', '/dev/dri/renderD128');
-  }
   const userAgent = stream.headers['User-Agent'] ?? stream.headers['user-agent'];
   const referer = stream.headers.Referer ?? stream.headers.referer;
   if (userAgent) args.push('-user_agent', userAgent);
@@ -60,22 +48,7 @@ export function buildFfmpegArgs(stream: ResolvedStream, upscale?: UpscaleSetting
     '-i', stream.url,
     '-map', '0:v:0?',
     '-map', '0:a:0?',
-  );
-  if (upscaling && upscale) {
-    const height = UPSCALE_HEIGHTS[upscale.target as Exclude<UpscaleTarget, 'off'>];
-    const scaleFilter = `scale=-2:${height}:flags=lanczos`;
-    if (upscale.encoder === 'qsv') {
-      args.push('-vf', `${scaleFilter},format=nv12`, '-c:v', 'hevc_qsv', '-preset', 'medium', '-global_quality', '20');
-    } else if (upscale.encoder === 'vaapi') {
-      args.push('-vf', `${scaleFilter},format=nv12,hwupload`, '-c:v', 'hevc_vaapi', '-qp', '22');
-    } else {
-      args.push('-vf', `${scaleFilter},format=yuv420p`, '-c:v', 'libx265', '-preset', 'fast', '-crf', '22', '-x265-params', 'log-level=error');
-    }
-    args.push('-c:a', 'copy');
-  } else {
-    args.push('-c', 'copy');
-  }
-  args.push(
+    '-c', 'copy',
     '-mpegts_flags', '+resend_headers',
     '-f', 'mpegts',
     'pipe:1',
@@ -275,7 +248,6 @@ export class FfmpegRunner {
   constructor(
     private readonly getExecutable: () => string,
     private readonly logger?: Logger,
-    private readonly getUpscale?: () => UpscaleSettings,
   ) {
     const executable = this.getExecutable();
     this.status = { available: false, version: null, path: executable, error: 'Noch nicht geprüft.' };
@@ -340,7 +312,7 @@ export class FfmpegRunner {
 
   start(stream: ResolvedStream): FfmpegProcess {
     const executable = this.getExecutable();
-    const args = buildFfmpegArgs(stream, this.getUpscale?.());
+    const args = buildFfmpegArgs(stream);
     const child = spawn(executable, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     return new FfmpegProcess(child, executable);
   }

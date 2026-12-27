@@ -15,20 +15,15 @@ ENV NODE_ENV=production \
     TVPROXY_PYTHON=python3 \
     PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
-ARG TARGETARCH
 LABEL org.opencontainers.image.source="https://github.com/gottschalkfelix4-source/zattoo-bridge" \
       org.opencontainers.image.description="Zattoo HDHomeRun Bridge mit XMLTV-EPG, Widevine/FairPlay-DRM und Unraid-Template" \
       org.opencontainers.image.licenses="MIT"
-# Jellyfin-FFmpeg 8.1.x: unterstützt mehrere CENC/cbcs-Schlüssel, VAAPI/QSV (Intel Arc) und bringt den iHD-Treiber mit.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates tzdata python3 python3-pip curl \
+    && apt-get install -y --no-install-recommends ca-certificates tzdata python3 python3-pip \
     && pip3 install --no-cache-dir --break-system-packages pywidevine \
-    && curl -fsSL -o /tmp/jellyfin-ffmpeg.deb "https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v8.1.3-2/jellyfin-ffmpeg8_8.1.3-2-bookworm_${TARGETARCH}.deb" \
-    && apt-get install -y --no-install-recommends /tmp/jellyfin-ffmpeg.deb \
-    && rm -f /tmp/jellyfin-ffmpeg.deb \
-    && rm -rf /var/lib/apt/lists/* \
-    && ln -sf /usr/lib/jellyfin-ffmpeg/ffmpeg /usr/local/bin/ffmpeg \
-    && ln -sf /usr/lib/jellyfin-ffmpeg/ffprobe /usr/local/bin/ffprobe
+    && rm -rf /var/lib/apt/lists/*
+# Statisches FFmpeg 9.x (mehrere CENC/cbcs-Schlüssel pro Stream); Debian-FFmpeg 5.1 unterstützt das nicht.
+COPY --from=mwader/static-ffmpeg:latest /ffmpeg /usr/local/bin/ffmpeg
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/dist ./dist
 COPY --chown=node:node package.json ./

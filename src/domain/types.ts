@@ -2,12 +2,6 @@ export type QualityLevel = 'uhd' | 'hd' | 'sd';
 export type QualityPreference = 'hd' | 'sd' | 'best';
 export type SourceKind = 'zattoo' | 'demo';
 export type StreamType = 'hls7' | 'hls' | 'dash' | 'dash_widevine' | 'hls7_fairplay';
-export type UpscaleTarget = 'off' | '1080p' | '1440p' | '2160p';
-export type UpscaleEncoder = 'qsv' | 'vaapi' | 'software';
-export interface UpscaleSettings {
-  target: UpscaleTarget;
-  encoder: UpscaleEncoder;
-}
 export type WatchStreamType = StreamType;
 export type PlaybackStreamType = StreamType | 'demo';
 

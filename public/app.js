@@ -713,11 +713,6 @@
                 <label class="quality-option"><input type="radio" name="qualityPreference" value="sd"><span><strong>SD bevorzugen</strong><span>Spart Bandbreite. HD wird nur genutzt, wenn kein SD-Stream verfügbar ist.</span></span></label>
                 <label class="quality-option"><input type="radio" name="qualityPreference" value="best"><span><strong>Beste verfügbare Qualität</strong><span>Wählt die höchste Qualität – auch UHD, sofern Zattoo einen klaren Stream-Typ dafür anbietet.</span></span></label>
               </div>
-              <div class="section-caption">Upscaling (Intel Arc / QSV)</div>
-              <div class="form-grid">
-                <div class="form-row"><label for="setting-upscale-target">Zielauflösung</label><select class="select" id="setting-upscale-target" name="upscaleTarget"><option value="off">Aus (Original, Remux)</option><option value="1080p">1080p (1920×1080)</option><option value="1440p">1440p (2560×1440)</option><option value="2160p">2160p / 4K (3840×2160)</option></select><p class="field-hint">Skaliert den Stream per Lanczos hoch und kodiert ihn als HEVC neu. „Aus“ remuxt nur ohne Neukodierung.</p></div>
-                <div class="form-row"><label for="setting-upscale-encoder">Encoder</label><select class="select" id="setting-upscale-encoder" name="upscaleEncoder"><option value="qsv">Intel Arc / Quick Sync (QSV)</option><option value="vaapi">VAAPI</option><option value="software">CPU (libx265, langsam)</option></select><p class="field-hint">Für QSV/VAAPI muss <strong>/dev/dri</strong> in den Container gemappt sein (Unraid: <code>--device=/dev/dri:/dev/dri</code>).</p></div>
-              </div>
               <div class="section-caption">Programmführer</div>
               <div class="form-grid">
                 <div class="form-row"><label for="setting-epg-days">EPG-Tiefe (Tage)</label><input class="input" id="setting-epg-days" name="epgDays" type="number" min="1" max="14" step="1" required><p class="field-hint">Wie viele Tage in die Zukunft geladen werden (1–14).</p></div>
@@ -885,8 +880,6 @@
     setValue('channelRefreshMinutes', settings.channelRefreshMinutes);
     setValue('epgRefreshMinutes', settings.epgRefreshMinutes);
     setValue('streamStartTimeoutSec', settings.streamStartTimeoutSec);
-    setValue('upscaleTarget', settings.upscaleTarget || 'off');
-    setValue('upscaleEncoder', settings.upscaleEncoder || 'qsv');
     setValue('ffmpegPath', settings.ffmpegPath);
     setValue('providerUrl', settings.providerUrl);
     setValue('publicUrl', settings.publicUrl || '');
@@ -1750,8 +1743,6 @@
       epgRefreshMinutes: Number(data.get('epgRefreshMinutes')),
       timezone: String(data.get('timezone') || 'Europe/Berlin'),
       streamStartTimeoutSec: Number(data.get('streamStartTimeoutSec')),
-      upscaleTarget: String(data.get('upscaleTarget') || 'off'),
-      upscaleEncoder: String(data.get('upscaleEncoder') || 'qsv'),
       ffmpegPath: String(data.get('ffmpegPath') || '').trim(),
       providerUrl,
       publicUrl,
