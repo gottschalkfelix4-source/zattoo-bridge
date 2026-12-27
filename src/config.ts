@@ -51,6 +51,9 @@ export const SettingsUpdateSchema = z
     ffmpegPath: z.string().trim().min(1).max(500),
     providerUrl: httpUrlSchema,
     streamStartTimeoutSec: z.number().int().min(5).max(90),
+    // Frühere Upscaling-Felder werden von alten, noch gecachten Oberflächen gesendet und ignoriert.
+    upscaleTarget: z.enum(['off', '1080p', '1440p', '2160p']).optional(),
+    upscaleEncoder: z.enum(['qsv', 'vaapi', 'software']).optional(),
   })
   .partial()
   .strict();

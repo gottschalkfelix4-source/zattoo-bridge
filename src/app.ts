@@ -132,7 +132,15 @@ export async function createApplication(options: CreateApplicationOptions): Prom
 
   const publicDir = options.publicDir ?? defaultPublicDir();
   if (existsSync(path.join(publicDir, 'index.html'))) {
-    app.use(express.static(publicDir, { index: 'index.html', etag: true, maxAge: 0 }));
+    app.use(express.static(publicDir, {
+      index: 'index.html',
+      etag: true,
+      maxAge: 0,
+      setHeaders(res) {
+        // Lokale Oberfläche: Browser sollen nach einem Container-Update immer die aktuelle app.js laden.
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      },
+    }));
   } else {
     logger.warn('server', `Web-Oberfläche nicht gefunden: ${publicDir}`);
   }
