@@ -162,6 +162,7 @@ describe('EpgService', () => {
 
     const failedChunk = ctx.calls[1]!.start;
     ctx.failChunk(failedChunk);
+    await new Promise((resolve) => setTimeout(resolve, 5));
     await ctx.service.refresh();
 
     const meta = ctx.service.getMeta();
