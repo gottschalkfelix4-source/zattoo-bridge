@@ -1,0 +1,1972 @@
+(() => {
+  'use strict';
+
+  const ICONS = {
+    overview: '<rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/>',
+    channels: '<rect x="3" y="5" width="18" height="13" rx="2.2"/><path d="m8 21 4-3 4 3"/><path d="M8 9h8"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="2.4"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 17.5h.01M12 17.5h.01"/>',
+    hdhr: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/>',
+    settings: '<circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.5 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.5a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15.5 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.16.38.37.72.6 1 .3.28.68.42 1.1.4H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51.6Z"/>',
+    refresh: '<path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 4v5h5"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2M20 20v-5h-5"/>',
+    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    check: '<path d="m5 12 4 4L19 6"/>',
+    play: '<path d="m8 5 11 7-11 7Z"/>',
+    stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>',
+    x: '<path d="m6 6 12 12M18 6 6 18"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    minus: '<path d="M5 12h14"/>',
+    'arrow-right': '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    'arrow-up-right': '<path d="M7 17 17 7M8 7h9v9"/>',
+    shield: '<path d="M12 3 4.5 6v5.4c0 4.5 3.1 8.1 7.5 9.6 4.4-1.5 7.5-5.1 7.5-9.6V6Z"/><path d="m9 12 2.2 2.2L15.2 10"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7.1.1l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.1-.1l-2 2A5 5 0 0 0 12 20l1.1-1.1"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/>',
+    signal: '<path d="M4.9 9.9a10 10 0 0 1 14.2 0M7.8 12.8a5.8 5.8 0 0 1 8.4 0M10.6 15.7a1.9 1.9 0 0 1 2.8 0"/><circle cx="12" cy="19" r="0.8" fill="currentColor" stroke="none"/>',
+    alert: '<path d="M10.3 3.8 2.6 17a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 3.8a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 16.5h.01"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+    logout: '<path d="M10 17l5-5-5-5M15 12H3"/><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/>',
+    server: '<rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h.01M8 16.5h.01M12 7.5h4M12 16.5h4"/>',
+    list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    wifi: '<path d="M2.5 8.5a15 15 0 0 1 19 0M5.5 12a10.5 10.5 0 0 1 13 0M8.6 15.4a5.5 5.5 0 0 1 6.8 0"/><circle cx="12" cy="19" r="0.9" fill="currentColor" stroke="none"/>',
+    sparkle: '<path d="m12 3 1.6 5.4L19 10l-5.4 1.6L12 17l-1.6-5.4L5 10l5.4-1.6Z"/><path d="m19 16 .7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7Z"/>',
+  };
+
+  const NAV_ITEMS = [
+    { route: 'overview', label: 'Übersicht', icon: 'overview' },
+    { route: 'channels', label: 'Sender', icon: 'channels' },
+    { route: 'epg', label: 'EPG & XMLTV', icon: 'calendar' },
+    { route: 'hdhomerun', label: 'HDHomeRun', icon: 'hdhr' },
+    { route: 'settings', label: 'Einstellungen', icon: 'settings' },
+  ];
+
+  const PAGES = {
+    overview: { title: 'Übersicht', eyebrow: 'Kontrollzentrum' },
+    channels: { title: 'Sender', eyebrow: 'Lineup & Qualität' },
+    epg: { title: 'EPG & XMLTV', eyebrow: 'Programmführer' },
+    hdhomerun: { title: 'HDHomeRun', eyebrow: 'Tuner-Emulation' },
+    settings: { title: 'Einstellungen', eyebrow: 'Konto & System' },
+  };
+
+  const TIMEZONES = [
+    'Europe/Berlin', 'Europe/Vienna', 'Europe/Zurich', 'Europe/London', 'Europe/Paris',
+    'Europe/Amsterdam', 'Europe/Madrid', 'Europe/Rome', 'Europe/Warsaw', 'UTC',
+  ];
+
+  // Verhindert, dass regelmäßige Statusabfragen interaktive Bereiche unnötig neu aufbauen.
+  const htmlCache = new WeakMap();
+
+  function setHtmlCached(element, html, key = html) {
+    if (!element) return false;
+    if (htmlCache.get(element) === key) return false;
+    htmlCache.set(element, key);
+    element.innerHTML = html;
+    return true;
+  }
+
+  function tunerRenderKey(tuners) {
+    return JSON.stringify({
+      total: tuners.total,
+      active: tuners.active,
+      available: tuners.available,
+      overcommitted: tuners.overcommitted,
+      items: (tuners.items || []).map((item) => [item.id, item.tuner, item.channelId, item.channelName, item.stage, item.client, item.quality, item.streamType]),
+    });
+  }
+
+  function tunerRowsKey(tuners, total) {
+    return `${total}|${tunerRenderKey(tuners)}`;
+  }
+
+  function updateTunerTelemetry(tuners) {
+    for (const item of tuners?.items || []) {
+      document.querySelectorAll(`[data-tuner-elapsed="${item.id}"]`).forEach((element) => {
+        element.textContent = formatDurationShort(item.elapsedSeconds);
+      });
+      document.querySelectorAll(`[data-tuner-bitrate="${item.id}"]`).forEach((element) => {
+        element.textContent = item.bitrateKbps > 0 ? `${formatNumber(item.bitrateKbps)} kbit/s` : '';
+        element.hidden = !(item.bitrateKbps > 0);
+      });
+    }
+  }
+
+  const state = {
+    status: null,
+    logs: [],
+    channels: [],
+    lastChannelsFetchedAt: null,
+    channelsLoading: false,
+    channelsError: null,
+    channelsBusy: false,
+    lastChannelListKey: null,
+    page: 'overview',
+    pageReady: null,
+    refreshing: false,
+    statusError: null,
+    channelFilters: { search: '', filter: 'all', group: 'all' },
+    hdhr: { tunerPending: null, savingTuners: false, nameDirty: false, savingName: false },
+    settings: { dirty: false, saving: false, savedAt: 0, accountBusy: false, emailDirty: false },
+    epgLocalBusy: false,
+  };
+
+  /* ---------- Hilfsfunktionen ---------- */
+
+  function svg(name, className = '') {
+    return `<svg class="${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ICONS.info}</svg>`;
+  }
+
+  function escapeHtml(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatNumber(value) {
+    return new Intl.NumberFormat('de-DE').format(Number(value) || 0);
+  }
+
+  function formatTime(unixSeconds) {
+    return new Date(unixSeconds * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function formatLocalDateTime(unixSeconds) {
+    return new Date(unixSeconds * 1000).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function formatIsoDateTime(iso) {
+    if (!iso) return '–';
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '–';
+    return date.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function timeAgo(iso) {
+    if (!iso) return 'noch nie';
+    const time = Date.parse(iso);
+    if (!Number.isFinite(time)) return 'unbekannt';
+    const seconds = Math.max(0, Math.round((Date.now() - time) / 1000));
+    if (seconds < 45) return 'gerade eben';
+    if (seconds < 3600) return `vor ${Math.max(1, Math.round(seconds / 60))} Min.`;
+    if (seconds < 86400) return `vor ${Math.max(1, Math.round(seconds / 3600))} Std.`;
+    return `vor ${Math.max(1, Math.round(seconds / 86400))} Tg.`;
+  }
+
+  function formatDurationShort(seconds) {
+    const total = Math.max(0, Math.round(Number(seconds) || 0));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    if (hours > 0) return `${hours}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    return `${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+
+  function clampInteger(value, min, max) {
+    const number = Math.trunc(Number(value));
+    if (!Number.isFinite(number)) return min;
+    return Math.min(max, Math.max(min, number));
+  }
+
+  function initialsFor(name) {
+    const cleaned = String(name || '')
+      .replace(/\b(HD|SD|UHD|TV|Fernsehen)\b/gi, ' ')
+      .replace(/[^A-Za-zÀ-ÖØ-öø-ÿ0-9 ]+/g, ' ')
+      .trim();
+    const parts = cleaned.split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return 'TV';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+
+  function tintClass(id) {
+    let hash = 0;
+    for (const char of String(id || '')) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+    return `tint-${hash % 6}`;
+  }
+
+  function statusPillKind(connection, demo) {
+    if (connection.state === 'connected') return demo ? 'is-demo' : 'is-connected';
+    if (connection.state === 'connecting') return 'is-connecting';
+    if (connection.state === 'error') return 'is-error';
+    return 'is-unconfigured';
+  }
+
+  function connectionLabel(connection, demo) {
+    if (connection.state === 'connected') return demo ? 'DEMO-MODUS' : 'ZATTOO VERBUNDEN';
+    if (connection.state === 'connecting') return 'VERBINDE …';
+    if (connection.state === 'error') return 'NICHT VERBUNDEN';
+    return 'NICHT KONFIGURIERT';
+  }
+
+  async function api(url, options = {}) {
+    const init = { method: options.method || 'GET', headers: { Accept: 'application/json' } };
+    if (options.body !== undefined) {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(options.body);
+    }
+    let response;
+    try {
+      response = await fetch(url, init);
+    } catch {
+      throw new Error('Der Server ist nicht erreichbar. Läuft die Anwendung noch?');
+    }
+    let data = null;
+    const text = await response.text();
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+    if (!response.ok) {
+      const message = data && data.error && data.error.message ? data.error.message : `Anfrage fehlgeschlagen (HTTP ${response.status}).`;
+      throw new Error(message);
+    }
+    return data;
+  }
+
+  function toast(message, type = 'success') {
+    const root = document.getElementById('toasts');
+    if (!root) return;
+    const iconName = type === 'error' ? 'alert' : type === 'warning' ? 'alert' : type === 'info' ? 'info' : 'check';
+    const element = document.createElement('div');
+    element.className = `toast is-${type}`;
+    element.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    element.innerHTML = `${svg(iconName)}<span>${escapeHtml(message)}</span>`;
+    root.appendChild(element);
+    const remove = () => {
+      element.classList.add('is-leaving');
+      setTimeout(() => element.remove(), 220);
+    };
+    const timer = setTimeout(remove, type === 'error' ? 6500 : 4200);
+    element.addEventListener('click', () => {
+      clearTimeout(timer);
+      remove();
+    });
+  }
+
+  async function copyText(text) {
+    if (!text) return;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand('copy');
+        area.remove();
+      }
+      toast('In die Zwischenablage kopiert.', 'success');
+    } catch {
+      toast('Kopieren war nicht möglich. Bitte die Adresse manuell markieren.', 'warning');
+    }
+  }
+
+  function enhanceImages(container) {
+    if (!container) return;
+    container.querySelectorAll('img.channel-logo-img').forEach((img) => {
+      const markBroken = () => img.classList.add('is-broken');
+      img.addEventListener('error', markBroken, { once: true });
+      if (img.complete && img.naturalWidth === 0) markBroken();
+    });
+  }
+
+  function loadingBlock(text = 'Daten werden geladen …') {
+    return `<div class="loading-block"><span class="spinner"></span><span>${escapeHtml(text)}</span></div>`;
+  }
+
+  function emptyBlock({ icon = 'info', title, text, action = '' }) {
+    return `<div class="empty"><div class="empty-icon">${svg(icon)}</div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(text)}</p>${action}</div>`;
+  }
+
+  function urlRow(iconName, label, url) {
+    const safeUrl = String(url || '');
+    return `<div class="url-row">
+      <div class="url-icon">${svg(iconName)}</div>
+      <div class="url-body"><div class="url-label">${escapeHtml(label)}</div><a class="url-value" href="${escapeHtml(safeUrl)}" target="_blank" rel="noreferrer" title="${escapeHtml(safeUrl)}">${escapeHtml(safeUrl)}</a></div>
+      <button class="copy-btn" type="button" data-copy-value="${escapeHtml(safeUrl)}" aria-label="${escapeHtml(label)} kopieren" title="Kopieren">${svg('copy')}</button>
+    </div>`;
+  }
+
+  function statCard({ tone = '', iconName, label, value, meta, extra = '' }) {
+    return `<article class="stat-card ${tone}">
+      <div class="stat-top"><div class="stat-icon">${svg(iconName)}</div></div>
+      <div class="stat-label">${escapeHtml(label)}</div>
+      <div class="stat-value">${escapeHtml(value)}</div>
+      <p class="stat-meta">${meta}</p>${extra}
+    </article>`;
+  }
+
+  /* ---------- Shell: Navigation, Status, Banner ---------- */
+
+  function renderNav() {
+    const nav = document.getElementById('nav');
+    nav.innerHTML = `<p class="nav-section-label">Steuerung</p>${NAV_ITEMS.map((item) => `<a class="nav-item" href="#/${item.route}" data-route="${item.route}" aria-label="${escapeHtml(item.label)}" title="${escapeHtml(item.label)}">${svg(item.icon)}<span class="nav-label">${escapeHtml(item.label)}</span><span class="nav-badge" id="nav-badge-${item.route}"></span></a>`).join('')}`;
+  }
+
+  function updateNavActive() {
+    document.querySelectorAll('.nav-item').forEach((item) => {
+      if (item.dataset.route === state.page) item.setAttribute('aria-current', 'page');
+      else item.removeAttribute('aria-current');
+    });
+  }
+
+  function setNavBadge(route, text) {
+    const badge = document.getElementById(`nav-badge-${route}`);
+    if (!badge) return;
+    if (text) {
+      badge.textContent = text;
+      badge.classList.add('has-value');
+    } else {
+      badge.textContent = '';
+      badge.classList.remove('has-value');
+    }
+  }
+
+  function updateBanners() {
+    const demoBanner = document.getElementById('demo-banner');
+    const errorBanner = document.getElementById('error-banner');
+    const status = state.status;
+    if (demoBanner) {
+      if (status && status.app.demo) {
+        demoBanner.hidden = false;
+        demoBanner.innerHTML = `${svg('info')}<span><strong>Demo-Modus:</strong> Alle Sender, EPG-Daten und Teststreams sind synthetisch. Es besteht keine Verbindung zu Zattoo. Du kannst Oberfläche, HDHomeRun-Endpunkte und XMLTV trotzdem vollständig ausprobieren.</span>`;
+      } else {
+        demoBanner.hidden = true;
+        demoBanner.innerHTML = '';
+      }
+    }
+    if (errorBanner) {
+      if (state.statusError) {
+        errorBanner.hidden = false;
+        errorBanner.innerHTML = `${svg('alert')}<span>${escapeHtml(state.statusError)}</span><button class="btn btn-sm btn-ghost" type="button" data-action="refresh-all">${svg('refresh')} Erneut versuchen</button>`;
+      } else {
+        errorBanner.hidden = true;
+        errorBanner.innerHTML = '';
+      }
+    }
+  }
+
+  function renderSidebarStatus() {
+    const root = document.getElementById('sidebar-status');
+    if (!root) return;
+    const status = state.status;
+    if (!status) {
+      setHtmlCached(root, `<div class="status-card is-connecting"><div class="status-card-top"><span class="status-dot is-connecting"></span>Verbinde …</div><strong>Zattoo Bridge</strong><p>Status wird geladen.</p></div>`, 'loading');
+      return;
+    }
+    const connection = status.connection;
+    const demo = status.app.demo;
+    const kind = statusPillKind(connection, demo);
+    let label;
+    let title;
+    let text;
+    let linkLabel = '';
+    if (connection.state === 'connected') {
+      label = demo ? 'Demo aktiv' : 'Verbunden';
+      title = connection.accountLabel || (demo ? 'Demo-Konto' : 'Zattoo');
+      text = demo
+        ? 'Synthetische Sender und EPG-Daten zum Ausprobieren.'
+        : `${connection.country ? `Region ${connection.country}` : 'Zattoo'} · ${status.channels.enabled} Sender aktiv`;
+      linkLabel = 'Kontodetails ansehen';
+    } else if (connection.state === 'connecting') {
+      label = 'Anmeldung läuft';
+      title = 'Zattoo';
+      text = 'Die Sitzung wird aufgebaut. Das dauert meist nur wenige Sekunden.';
+    } else if (connection.state === 'error') {
+      label = 'Nicht verbunden';
+      title = 'Verbindung prüfen';
+      text = connection.message || 'Die Anmeldung bei Zattoo ist fehlgeschlagen.';
+      linkLabel = 'Einstellungen öffnen';
+    } else {
+      label = 'Einrichtung offen';
+      title = 'Zattoo verbinden';
+      text = 'Hinterlege deine Zugangsdaten, um Sender und EPG zu laden.';
+      linkLabel = 'Jetzt einrichten';
+    }
+    const cardHtml = `<div class="status-card ${kind}">
+      <div class="status-card-top"><span class="status-dot ${kind}"></span>${escapeHtml(label)}</div>
+      <strong>${escapeHtml(title)}</strong>
+      <p>${escapeHtml(text)}</p>
+      ${linkLabel ? `<a class="status-link" href="#/settings">${escapeHtml(linkLabel)} ${svg('arrow-right')}</a>` : ''}
+    </div>`;
+    setHtmlCached(root, cardHtml, `${kind}|${label}|${title}|${text}|${linkLabel}`);
+  }
+
+  function updateShell() {
+    const route = PAGES[state.page] ? state.page : 'overview';
+    const pageDef = PAGES[route];
+    const titleEl = document.getElementById('page-title');
+    const eyebrowEl = document.getElementById('page-eyebrow');
+    if (titleEl) titleEl.textContent = pageDef.title;
+    if (eyebrowEl) eyebrowEl.textContent = pageDef.eyebrow;
+    document.title = `${pageDef.title} · Zattoo Bridge`;
+
+    const status = state.status;
+    const actions = document.getElementById('topbar-actions');
+    if (actions) {
+      let pill = '';
+      if (status) {
+        const kind = statusPillKind(status.connection, status.app.demo);
+        pill = `<span class="status-pill ${kind}"><span class="dot"></span>${escapeHtml(connectionLabel(status.connection, status.app.demo))}</span>`;
+      }
+      const actionsHtml = `${pill}<button class="icon-btn ${state.refreshing ? 'is-spinning' : ''}" type="button" data-action="refresh-all" aria-label="Daten aktualisieren" title="Daten aktualisieren" ${state.refreshing ? 'disabled' : ''}>${svg('refresh')}</button>`;
+      setHtmlCached(actions, actionsHtml, `${state.refreshing}|${pill}`);
+    }
+
+    if (status) {
+      setNavBadge('channels', status.channels.enabled > 0 ? String(status.channels.enabled) : '');
+      setNavBadge('hdhomerun', `${status.tuners.active}/${status.tuners.total}`);
+      setNavBadge('epg', status.epg.refreshing ? '…' : '');
+    } else {
+      setNavBadge('channels', '');
+      setNavBadge('hdhomerun', '');
+      setNavBadge('epg', '');
+    }
+    renderSidebarStatus();
+    updateBanners();
+  }
+
+  /* ---------- Daten laden ---------- */
+
+  async function refreshData() {
+    if (state.refreshing) return;
+    state.refreshing = true;
+    updateShell();
+    try {
+      const [status, logs] = await Promise.all([api('/api/status'), api('/api/logs?limit=80')]);
+      state.status = status;
+      state.logs = Array.isArray(logs.items) ? logs.items : [];
+      state.statusError = null;
+      if (state.page === 'channels') {
+        const changed = state.lastChannelsFetchedAt !== status.channels.lastFetchedAt;
+        const emptyButAvailable = state.channels.length === 0 && status.channels.enabled > 0;
+        if (changed || emptyButAvailable) void loadChannels(false);
+      }
+    } catch (error) {
+      state.statusError = error.message || 'Daten konnten nicht geladen werden.';
+    } finally {
+      state.refreshing = false;
+    }
+    updateShell();
+    if (state.pageReady) updatePage();
+  }
+
+  async function loadChannels(showLoading = false) {
+    if (state.channelsLoading) return;
+    state.channelsLoading = true;
+    state.channelsError = null;
+    if (showLoading && state.page === 'channels') renderChannelList();
+    try {
+      const data = await api('/api/channels');
+      state.channels = Array.isArray(data.items) ? data.items : [];
+      state.lastChannelsFetchedAt = data.stats.lastFetchedAt ?? null;
+      if (state.status) state.status.channels = data.stats;
+    } catch (error) {
+      state.channelsError = error.message || 'Senderliste konnte nicht geladen werden.';
+    } finally {
+      state.channelsLoading = false;
+    }
+    if (state.page === 'channels') {
+      updateChannelsSummary();
+      populateGroupSelect();
+      renderChannelList();
+    }
+    updateShell();
+  }
+
+  async function manualRefresh() {
+    await refreshData();
+    if (state.page === 'channels') await loadChannels(false);
+  }
+
+  /* ---------- Seiten-Gerüste ---------- */
+
+  const PAGE_SKELETONS = {
+    overview() {
+      return `<section class="page-stack">
+        <div id="ov-hero"></div>
+        <div id="ov-stats" class="stats-grid"></div>
+        <div class="content-grid overview-grid">
+          <section class="panel">
+            <div class="panel-head">
+              <div><p class="eyebrow">Live</p><h2>Jetzt im TV</h2></div>
+              <span id="ov-now-meta" class="muted" style="font-size:11.5px"></span>
+            </div>
+            <div id="ov-now" class="now-list">${loadingBlock()}</div>
+          </section>
+          <section class="panel">
+            <div class="panel-head">
+              <div><p class="eyebrow">Empfang</p><h2>Tuner</h2></div>
+              <a class="text-link" href="#/hdhomerun">Konfigurieren ${svg('arrow-right')}</a>
+            </div>
+            <div id="ov-tuners">${loadingBlock()}</div>
+          </section>
+        </div>
+        <div class="content-grid two-col">
+          <section class="panel">
+            <div class="panel-head"><div><p class="eyebrow">Integration</p><h2>Medienserver verbinden</h2></div><a class="text-link" href="#/hdhomerun">Alle Adressen ${svg('arrow-right')}</a></div>
+            <div id="ov-urls" class="url-list">${loadingBlock()}</div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><div><p class="eyebrow">Protokoll</p><h2>Aktivität</h2></div><button class="icon-btn" type="button" data-action="refresh-all" aria-label="Aktivität aktualisieren" title="Aktualisieren">${svg('refresh')}</button></div>
+            <div id="ov-logs" class="log-list">${loadingBlock()}</div>
+          </section>
+        </div>
+      </section>`;
+    },
+
+    channels() {
+      return `<section class="page-stack">
+        <section class="panel intro-panel">
+          <div class="intro-copy">
+            <p class="eyebrow">Dein Lineup</p>
+            <h2>Sender auswählen</h2>
+            <p>Nur Sender, die in deinem Abo freigeschaltet sind und einen abspielbaren Stream-Typ anbieten, können aktiviert werden. HD wird bevorzugt; DRM-geschützte Sender werden in HD per Widevine/FairPlay entschlüsselt und durchgereicht, ansonsten über ihren klaren HLS-/DASH-Stream.</p>
+            <div class="summary-chips" id="channel-summary"></div>
+          </div>
+          <div class="panel-actions">
+            <button class="btn btn-sm btn-soft" type="button" data-action="channels-refresh">${svg('refresh')} Liste aktualisieren</button>
+            <button class="btn btn-sm btn-ghost" type="button" data-action="channels-all-on">${svg('check')} Alle aktivieren</button>
+            <button class="btn btn-sm btn-ghost" type="button" data-action="channels-all-off">${svg('x')} Alle deaktivieren</button>
+          </div>
+        </section>
+        <section class="panel channel-panel">
+          <div class="channel-toolbar" id="channel-toolbar">
+            <label class="search-field" for="channel-search">
+              <span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Sender suchen</span>
+              ${svg('search')}
+              <input class="input" id="channel-search" type="search" autocomplete="off" spellcheck="false" placeholder="Sender, ID oder Gruppe suchen …">
+            </label>
+            <div class="segmented" role="group" aria-label="Sender filtern">
+              <button class="seg-btn" type="button" data-filter="all">Alle</button>
+              <button class="seg-btn" type="button" data-filter="active">Aktiv</button>
+              <button class="seg-btn" type="button" data-filter="hd">HD</button>
+              <button class="seg-btn" type="button" data-filter="sd">SD</button>
+              <button class="seg-btn" type="button" data-filter="inactive">Deaktiviert</button>
+              <button class="seg-btn" type="button" data-filter="unavailable">Nicht verfügbar</button>
+            </div>
+            <select class="select" id="channel-group" aria-label="Nach Gruppe filtern"><option value="all">Alle Gruppen</option></select>
+          </div>
+          <div class="list-meta"><span id="channel-count">Sender werden geladen …</span><span id="channel-count-right"></span></div>
+          <div id="channel-list" class="channel-list">${loadingBlock('Sender werden geladen …')}</div>
+        </section>
+      </section>`;
+    },
+
+    epg() {
+      return `<section class="page-stack">
+        <div class="content-grid two-col">
+          <section class="panel">
+            <div class="panel-head">
+              <div><p class="eyebrow">Guide</p><h2>EPG-Status</h2></div>
+              <button class="btn btn-sm btn-soft" type="button" data-action="epg-refresh">${svg('refresh')} EPG aktualisieren</button>
+            </div>
+            <div id="epg-status" class="epg-status">${loadingBlock()}</div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><div><p class="eyebrow">XMLTV</p><h2>Programmführer für Medienserver</h2></div></div>
+            <div id="epg-links" class="url-list"></div>
+            <p class="hint">Die XMLTV-Datei enthält nur die aktivierten Sender. Die Channel-IDs entsprechen den Zattoo-Kennungen und werden auch in der M3U-Playlist verwendet.</p>
+          </section>
+        </div>
+        <section class="panel">
+          <div class="panel-head"><div><p class="eyebrow">Gerade läuft</p><h2>Jetzt im TV</h2></div><span id="epg-now-meta" class="muted" style="font-size:11.5px"></span></div>
+          <div id="epg-now" class="epg-now-grid">${loadingBlock()}</div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><div><p class="eyebrow">Hinweise</p><h2>So funktioniert der Guide</h2></div></div>
+          <div class="info-tiles">
+            <article class="info-tile"><div class="info-tile-icon">${svg('clock')}</div><h3>Automatisch in 5-Stunden-Fenstern</h3><p>Der Guide wird regelmäßig im Hintergrund geladen. Fehlgeschlagene Zeitfenster lassen vorhandene Daten unangetastet.</p></article>
+            <article class="info-tile"><div class="info-tile-icon">${svg('calendar')}</div><h3>XMLTV mit korrekter Zeitzone</h3><p>Alle Zeiten werden mit dem zur gewählten Zeitzone passenden Sommer- oder Winterzeit-Offset geschrieben.</p></article>
+            <article class="info-tile"><div class="info-tile-icon">${svg('link')}</div><h3>Passende IDs für die Zuordnung</h3><p>Jeder Sender nutzt seine stabile Zattoo-ID. Damit lassen sich Guide und Lineup in Jellyfin, Plex oder Emby sauber zuordnen.</p></article>
+          </div>
+        </section>
+      </section>`;
+    },
+
+    hdhomerun() {
+      return `<section class="page-stack">
+        <section class="panel device-hero">
+          <div>
+            <p class="eyebrow">HDHomeRun Emulation</p>
+            <h2>Als Netzwerk-Tuner in deinem Medienserver.</h2>
+            <p>Die Bridge meldet sich wie ein HDHomeRun-Empfänger. Dein Medienserver fragt die Senderliste ab und öffnet Streams direkt über die Adresse <strong>auto/v…</strong>. Die Anzahl gleichzeitiger Streams legst du selbst fest.</p>
+            <div class="btn-row">
+              <a class="btn btn-primary" href="#/channels">${svg('channels')} Sender verwalten</a>
+              <a class="btn btn-ghost" href="#/epg">${svg('calendar')} XMLTV öffnen</a>
+            </div>
+          </div>
+          <aside class="device-card">
+            <div class="device-chip">
+              <div class="device-icon">${svg('hdhr')}</div>
+              <div class="device-chip-text"><strong id="hdhr-device-name">HDHomeRun</strong><span id="hdhr-device-id">ID …</span></div>
+            </div>
+            <div class="device-meta">
+              <div class="meta-box"><span>Tuner</span><strong id="hdhr-device-tuners">–</strong></div>
+              <div class="meta-box"><span>Modell</span><strong>HDTC-2US</strong></div>
+              <div class="meta-box"><span>Firmware</span><strong>20190621</strong></div>
+              <div class="meta-box"><span>Status</span><strong id="hdhr-device-status">–</strong></div>
+            </div>
+          </aside>
+        </section>
+        <div class="content-grid hdhr-grid">
+          <section class="panel">
+            <div class="panel-head"><div><p class="eyebrow">Kapazität</p><h2>Tuner-Anzahl <span id="hdhr-saving-indicator" class="tuner-saving" hidden><span class="spinner" style="width:11px;height:11px"></span> Speichert …</span></h2></div></div>
+            <div class="tuner-stepper">
+              <button class="step-btn" type="button" id="hdhr-tuner-dec" data-action="hdhr-tuner-dec" aria-label="Einen Tuner weniger" title="Weniger Tuner">${svg('minus')}</button>
+              <div class="tuner-big"><strong id="hdhr-tuner-value">–</strong><span>gleichzeitige Streams</span></div>
+              <button class="step-btn" type="button" id="hdhr-tuner-inc" data-action="hdhr-tuner-inc" aria-label="Einen Tuner mehr" title="Mehr Tuner">${svg('plus')}</button>
+            </div>
+            <input class="range" id="hdhr-tuner-range" type="range" min="1" max="16" step="1" value="2" aria-label="Anzahl der Tuner">
+            <div id="hdhr-tuner-slots" class="tuner-slots"></div>
+            <p class="hint">Jeder gleichzeitige Stream – ob Live-TV oder Aufnahme – belegt einen Tuner. Die Zahl wird an den Medienserver gemeldet und hier durchgesetzt. Laufende Streams werden bei einer Verringerung nicht getrennt.</p>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><div><p class="eyebrow">Identität</p><h2>Gerätename</h2></div></div>
+            <form id="hdhr-name-form" class="form-inline" novalidate>
+              <div class="form-row">
+                <label for="hdhr-name-input">Anzeigename im Medienserver</label>
+                <input class="input" id="hdhr-name-input" type="text" maxlength="60" autocomplete="off" placeholder="Zattoo HDHomeRun" required>
+                <p class="field-hint" id="hdhr-name-hint">Erscheint bei der Gerätesuche und in den Tuner-Informationen.</p>
+              </div>
+              <button class="btn btn-soft" type="submit" id="hdhr-name-save">${svg('check')} Speichern</button>
+            </form>
+            <div class="divider"></div>
+            <h3>Über dieses Gerät</h3>
+            <p class="hint">Die Geräte-ID wird beim ersten Start einmalig erzeugt und bleibt erhalten. Die XMLTV- und M3U-Adressen findest du in der Übersicht sowie auf der EPG-Seite.</p>
+          </section>
+        </div>
+        <div class="content-grid two-col">
+          <section class="panel">
+            <div class="panel-head"><div><p class="eyebrow">Adressen</p><h2>Für den Medienserver</h2></div></div>
+            <div id="hdhr-urls" class="url-list"></div>
+            <p class="hint">Trage die Geräteadresse in deinem Medienserver als HDHomeRun-Gerät ein. Für den Programmführer verwendest du die XMLTV-Adresse.</p>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><div><p class="eyebrow">Live</p><h2>Aktive Tuner</h2></div><a class="text-link" href="#/overview">Übersicht ${svg('arrow-right')}</a></div>
+            <div id="hdhr-tuners">${loadingBlock()}</div>
+          </section>
+        </div>
+        <section class="panel">
+          <div class="panel-head"><div><p class="eyebrow">Einrichtung</p><h2>In wenigen Schritten verbunden</h2></div></div>
+          <div class="setup-steps">
+            <article class="setup-step"><div class="setup-step-head"><span class="setup-num">01</span><h3>Jellyfin</h3></div><p>Dashboard → Live TV → Tuner-Geräte → Hinzufügen → HDHomeRun. Als Adresse die Geräteadresse eintragen. Den EPG unter Live TV → Programmführer als XMLTV mit der XMLTV-Adresse hinzufügen.</p></article>
+            <article class="setup-step"><div class="setup-step-head"><span class="setup-num">02</span><h3>Plex</h3></div><p>Einstellungen → Live TV &amp; DVR → Gerät einrichten → HDHomeRun. IP-Adresse und Port eingeben; die Tuner-Anzahl wird automatisch übernommen. XMLTV kann je nach Plex-Version als Guide-Quelle gewählt werden.</p></article>
+            <article class="setup-step"><div class="setup-step-head"><span class="setup-num">03</span><h3>Emby</h3></div><p>Live TV → Tuner-Geräte → Hinzufügen → HDHomeRun. Die Geräteadresse eintragen und anschließend den XMLTV-Programmführer mit der XMLTV-Adresse als Quelle hinzufügen.</p></article>
+          </div>
+        </section>
+      </section>`;
+    },
+
+    settings() {
+      return `<section class="page-stack">
+        <div class="content-grid settings-top-grid">
+          <section class="panel" id="account-panel">
+            <div class="panel-head">
+              <div><p class="eyebrow">Zugang</p><h2>Zattoo-Konto</h2></div>
+              <span id="account-pill" class="status-pill"></span>
+            </div>
+            <div id="account-demo-note" class="settings-demo-note" hidden>${svg('info')} Im Demo-Modus werden keine Zugangsdaten benötigt. Beende die App ohne <strong>TVPROXY_SOURCE=demo</strong>, um dein echtes Zattoo-Konto zu verbinden.</div>
+            <div id="account-env-note" class="notice is-info" hidden></div>
+            <div id="account-form-block">
+              <div id="account-state" class="account-state"></div>
+              <form id="zattoo-form" autocomplete="off" novalidate>
+                <div class="form-grid">
+                  <div class="form-row"><label for="zattoo-email">E-Mail oder Benutzername</label><input class="input" id="zattoo-email" name="email" type="text" autocomplete="username" spellcheck="false" placeholder="name@beispiel.de" required></div>
+                  <div class="form-row"><label for="zattoo-password">Passwort</label><input class="input" id="zattoo-password" name="password" type="password" autocomplete="current-password" placeholder="Passwort eingeben" required></div>
+                </div>
+                <p class="field-hint" id="zattoo-hint" style="margin-top:10px">Das Passwort wird nie an den Browser zurückgegeben und verschlüsselt auf diesem Gerät gespeichert.</p>
+                <div class="account-actions">
+                  <button class="btn btn-primary" type="submit" id="zattoo-submit">${svg('shield')} Anmelden &amp; speichern</button>
+                  <button class="btn btn-ghost" type="button" id="account-test-btn" data-action="connection-test">${svg('refresh')} Verbindung testen</button>
+                  <button class="btn btn-danger" type="button" id="account-logout-btn" data-action="logout">${svg('logout')} Abmelden &amp; Daten löschen</button>
+                </div>
+              </form>
+            </div>
+          </section>
+          <section class="panel security-card">
+            <div class="security-heading"><div class="security-icon">${svg('shield')}</div><div><p class="eyebrow">Lokal &amp; transparent</p><h2>Deine Daten bleiben bei dir</h2></div></div>
+            <ul class="check-list">
+              <li>${svg('check')}<span>Zugangsdaten werden lokal mit AES-256-GCM verschlüsselt gespeichert. Der Schlüssel liegt in <strong>data/master.key</strong> oder kommt aus <strong>TVPROXY_MASTER_KEY</strong>.</span></li>
+              <li>${svg('check')}<span>Passwort, Cookies und signierte Stream-URLs werden nie an den Browser oder an Medienserver weitergegeben.</span></li>
+              <li>${svg('check')}<span>DRM-geschützte Sender werden in HD über Widevine entschlüsselt; begrenzt Zattoo Widevine auf 720p, wird der 1080p-FairPlay-HLS-Stream (cbcs) mit denselben Widevine-Inhaltsschlüsseln über einen lokalen Playlist-Proxy entschlüsselt (lokales L3-CDM, <strong>data/widevine.wvd</strong> und <strong>pywidevine</strong>). Ohne CDM wird der klare HLS-/DASH-Stream durchgereicht.</span></li>
+              <li>${svg('check')}<span>Die App ist ein lokales, inoffizielles Projekt und nutzt die Zattoo-Web-API in der eigenen Verantwortung.</span></li>
+            </ul>
+          </section>
+        </div>
+
+        <form id="settings-form" class="settings-form" novalidate>
+          <div class="content-grid two-col">
+            <section class="panel">
+              <div class="panel-head"><div><p class="eyebrow">Qualität</p><h2>Bild &amp; Guide</h2></div></div>
+              <span class="form-label">Bevorzugte Bildqualität</span>
+              <div class="quality-options" style="margin-top:9px">
+                <label class="quality-option"><input type="radio" name="qualityPreference" value="hd"><span><strong>HD bevorzugen</strong><span>Nutzt den besten HD-Stream. DRM-geschützte Sender werden per Widevine bzw. bei Widevine-DRM-Limit per 1080p-FairPlay-HLS entschlüsselt; ohne CDM oder DRM-Stream wird der klare Stream bzw. SD als Fallback genutzt.</span></span></label>
+                <label class="quality-option"><input type="radio" name="qualityPreference" value="sd"><span><strong>SD bevorzugen</strong><span>Spart Bandbreite. HD wird nur genutzt, wenn kein SD-Stream verfügbar ist.</span></span></label>
+                <label class="quality-option"><input type="radio" name="qualityPreference" value="best"><span><strong>Beste verfügbare Qualität</strong><span>Wählt die höchste Qualität – auch UHD, sofern Zattoo einen klaren Stream-Typ dafür anbietet.</span></span></label>
+              </div>
+              <div class="section-caption">Programmführer</div>
+              <div class="form-grid">
+                <div class="form-row"><label for="setting-epg-days">EPG-Tiefe (Tage)</label><input class="input" id="setting-epg-days" name="epgDays" type="number" min="1" max="14" step="1" required><p class="field-hint">Wie viele Tage in die Zukunft geladen werden (1–14).</p></div>
+                <div class="form-row"><label for="setting-epg-past">Vergangenheit (Stunden)</label><input class="input" id="setting-epg-past" name="epgPastHours" type="number" min="0" max="48" step="1" required><p class="field-hint">Wie weit rückwirkend Programme geladen werden.</p></div>
+              </div>
+            </section>
+            <section class="panel">
+              <div class="panel-head"><div><p class="eyebrow">Automatik</p><h2>Aktualisierung &amp; Zeitzone</h2></div></div>
+              <div class="form-grid">
+                <div class="form-row"><label for="setting-channel-refresh">Senderliste (Minuten)</label><input class="input" id="setting-channel-refresh" name="channelRefreshMinutes" type="number" min="5" max="1440" step="1" required><p class="field-hint">Abstand zwischen automatischen Abrufen.</p></div>
+                <div class="form-row"><label for="setting-epg-refresh">EPG (Minuten)</label><input class="input" id="setting-epg-refresh" name="epgRefreshMinutes" type="number" min="10" max="1440" step="1" required><p class="field-hint">Wie oft der Programmführer erneuert wird.</p></div>
+                <div class="form-row"><label for="setting-timezone">Zeitzone für XMLTV</label><select class="select" id="setting-timezone" name="timezone"></select><p class="field-hint">Zeiten werden mit passendem UTC-Offset geschrieben.</p></div>
+                <div class="form-row"><label for="setting-stream-timeout">Stream-Start-Timeout (Sekunden)</label><input class="input" id="setting-stream-timeout" name="streamStartTimeoutSec" type="number" min="5" max="90" step="1" required><p class="field-hint">Maximale Wartezeit auf die ersten FFmpeg-Daten.</p></div>
+              </div>
+              <p class="hint">Die Tuner-Anzahl sowie der Gerätename werden separat auf der HDHomeRun-Seite geändert.</p>
+            </section>
+          </div>
+          <section class="panel">
+            <div class="panel-head"><div><p class="eyebrow">Erweitert</p><h2>FFmpeg, Provider &amp; Adressen</h2></div></div>
+            <div class="form-grid-3">
+              <div class="form-row"><label for="setting-ffmpeg">FFmpeg-Pfad</label><input class="input" id="setting-ffmpeg" name="ffmpegPath" type="text" autocomplete="off" spellcheck="false" required><p class="field-hint" id="ffmpeg-status">FFmpeg-Status wird geprüft …</p></div>
+              <div class="form-row"><label for="setting-provider">Zattoo-Provider-URL</label><input class="input" id="setting-provider" name="providerUrl" type="url" autocomplete="off" spellcheck="false" required><p class="field-hint">Standard: <strong>https://zattoo.com</strong>. Nur für Whitelabel-Anbieter ändern.</p></div>
+              <div class="form-row"><label for="setting-public-url">Öffentliche Basis-URL (optional)</label><input class="input" id="setting-public-url" name="publicUrl" type="url" autocomplete="off" spellcheck="false" placeholder="z. B. http://192.168.1.20:8300"><p class="field-hint">Für Reverse-Proxy oder feste Adressen in Lineup und EPG. Leer = automatisch aus der Anfrage.</p></div>
+            </div>
+          </section>
+          <div class="savebar">
+            <span class="save-status" id="settings-save-status">Alle Änderungen sind gespeichert.</span>
+            <button class="btn btn-primary" type="submit" id="settings-save-btn">${svg('check')} Einstellungen speichern</button>
+          </div>
+        </form>
+      </section>`;
+    },
+  };
+
+  /* ---------- Seiten-Setup ---------- */
+
+  function handleRoute() {
+    const raw = location.hash.replace(/^#\/?/, '').split('?')[0] || 'overview';
+    state.page = PAGES[raw] ? raw : 'overview';
+    state.pageReady = null;
+    updateNavActive();
+    updateShell();
+    const pageEl = document.getElementById('page');
+    pageEl.innerHTML = PAGE_SKELETONS[state.page]();
+    setupPage(state.page);
+    state.pageReady = state.page;
+    updatePage();
+    if (state.page === 'channels') void loadChannels(true);
+    window.scrollTo(0, 0);
+  }
+
+  function setupPage(route) {
+    if (route === 'channels') setupChannelsPage();
+    else if (route === 'hdhomerun') setupHdhomerunPage();
+    else if (route === 'settings') setupSettingsPage();
+  }
+
+  function setupChannelsPage() {
+    const search = document.getElementById('channel-search');
+    if (search) {
+      search.value = state.channelFilters.search;
+      search.addEventListener('input', () => {
+        state.channelFilters.search = search.value;
+        renderChannelList();
+      });
+    }
+    const toolbar = document.getElementById('channel-toolbar');
+    if (toolbar) {
+      toolbar.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-filter]');
+        if (!button) return;
+        state.channelFilters.filter = button.dataset.filter || 'all';
+        updateFilterButtons();
+        renderChannelList();
+      });
+    }
+    const group = document.getElementById('channel-group');
+    if (group) {
+      group.addEventListener('change', () => {
+        state.channelFilters.group = group.value;
+        renderChannelList();
+      });
+    }
+    updateFilterButtons();
+  }
+
+  function setupHdhomerunPage() {
+    const form = document.getElementById('hdhr-name-form');
+    if (form) {
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        void saveHdhomerunName();
+      });
+      const input = document.getElementById('hdhr-name-input');
+      input?.addEventListener('input', () => { state.hdhr.nameDirty = true; });
+    }
+    const range = document.getElementById('hdhr-tuner-range');
+    if (range) {
+      range.addEventListener('input', () => {
+        const preview = clampInteger(Number(range.value), 1, 16);
+        state.hdhr.tunerPending = preview;
+        updateHdhomerunPage();
+      });
+      range.addEventListener('change', () => {
+        const target = clampInteger(Number(range.value), 1, 16);
+        state.hdhr.tunerPending = null;
+        void changeTunerCountTo(target);
+      });
+    }
+  }
+
+  function setupSettingsPage() {
+    populateTimezoneOptions();
+    const form = document.getElementById('settings-form');
+    if (form) {
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        void saveSettings();
+      });
+      const markDirty = () => {
+        if (state.settings.saving) return;
+        if (!state.settings.dirty) {
+          state.settings.dirty = true;
+          updateSettingsSaveStatus();
+        }
+      };
+      form.addEventListener('input', markDirty);
+      form.addEventListener('change', markDirty);
+    }
+    const zattooForm = document.getElementById('zattoo-form');
+    if (zattooForm) {
+      zattooForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        void submitCredentials();
+      });
+      const email = document.getElementById('zattoo-email');
+      email?.addEventListener('input', () => { state.settings.emailDirty = true; });
+    }
+    populateSettingsForm();
+    updateAccountUi();
+    updateSettingsSaveStatus();
+  }
+
+  function populateTimezoneOptions() {
+    const select = document.getElementById('setting-timezone');
+    if (!select) return;
+    const current = state.status?.settings?.timezone || 'Europe/Berlin';
+    const zones = TIMEZONES.includes(current) ? TIMEZONES : [...TIMEZONES, current];
+    select.innerHTML = zones.map((zone) => `<option value="${escapeHtml(zone)}">${escapeHtml(zone)}</option>`).join('');
+    select.value = current;
+  }
+
+  function populateSettingsForm() {
+    const settings = state.status?.settings;
+    const form = document.getElementById('settings-form');
+    if (!settings || !form) return;
+    const setValue = (name, value) => {
+      const field = form.elements.namedItem(name);
+      if (field && 'value' in field) field.value = String(value ?? '');
+    };
+    const radio = form.querySelector(`input[name="qualityPreference"][value="${settings.qualityPreference}"]`);
+    if (radio) radio.checked = true;
+    setValue('epgDays', settings.epgDays);
+    setValue('epgPastHours', settings.epgPastHours);
+    setValue('channelRefreshMinutes', settings.channelRefreshMinutes);
+    setValue('epgRefreshMinutes', settings.epgRefreshMinutes);
+    setValue('streamStartTimeoutSec', settings.streamStartTimeoutSec);
+    setValue('ffmpegPath', settings.ffmpegPath);
+    setValue('providerUrl', settings.providerUrl);
+    setValue('publicUrl', settings.publicUrl || '');
+    const timezone = document.getElementById('setting-timezone');
+    if (timezone) {
+      if (!Array.from(timezone.options).some((option) => option.value === settings.timezone)) {
+        const option = document.createElement('option');
+        option.value = settings.timezone;
+        option.textContent = settings.timezone;
+        timezone.appendChild(option);
+      }
+      timezone.value = settings.timezone;
+    }
+    form.dataset.populated = '1';
+    state.settings.dirty = false;
+    state.settings.savedAt = 0;
+    updateSettingsSaveStatus();
+  }
+
+  /* ---------- Seiten-Updates ---------- */
+
+  function updatePage() {
+    if (!state.pageReady || state.pageReady !== state.page) return;
+    updateTunerTelemetry(state.status?.tuners);
+    if (state.page === 'overview') updateOverviewPage();
+    else if (state.page === 'channels') updateChannelsPage();
+    else if (state.page === 'epg') updateEpgPage();
+    else if (state.page === 'hdhomerun') updateHdhomerunPage();
+    else if (state.page === 'settings') updateSettingsPage();
+  }
+
+  function tunerRowsHtml(tuners, total, allowStop = true) {
+    const items = Array.isArray(tuners.items) ? tuners.items : [];
+    const highestActive = items.reduce((max, item) => Math.max(max, item.tuner), -1);
+    const slotCount = Math.max(1, total, highestActive + 1);
+    const byTuner = new Map(items.map((item) => [item.tuner, item]));
+    const stageLabels = { resolving: 'Sender wird aufgelöst', starting: 'Stream startet', streaming: 'Übertragung läuft', stopping: 'Wird beendet' };
+    const rows = [];
+    for (let index = 0; index < slotCount; index += 1) {
+      const item = byTuner.get(index);
+      if (!item) {
+        rows.push(`<article class="tuner-row"><div class="tuner-index">#${index + 1}</div><div class="tuner-body"><div class="tuner-name is-idle">Bereit</div><div class="tuner-meta">Kein Stream aktiv</div></div></article>`);
+        continue;
+      }
+      const stageClass = item.stage === 'starting' || item.stage === 'resolving' ? ' is-stage-starting' : '';
+      const extra = index >= total ? ' <span class="badge badge-red">Überhang</span>' : '';
+      const stage = item.stage === 'streaming' ? '' : `<span class="stage">${escapeHtml(stageLabels[item.stage] || item.stage)}</span>`;
+      const quality = item.quality ? `<span>${escapeHtml(String(item.quality).toUpperCase())}</span>` : '';
+      const bitrate = `<span data-tuner-bitrate="${item.id}"${item.bitrateKbps > 0 ? '' : ' hidden'}>${item.bitrateKbps > 0 ? `${formatNumber(item.bitrateKbps)} kbit/s` : ''}</span>`;
+      rows.push(`<article class="tuner-row is-active${stageClass}">
+        <div class="tuner-index">#${index + 1}</div>
+        <div class="tuner-body">
+          <div class="tuner-name"><span class="live-dot"></span><span>${escapeHtml(item.channelName)}</span>${extra}</div>
+          <div class="tuner-meta"><span>${escapeHtml(item.client)}</span><span data-tuner-elapsed="${item.id}">${formatDurationShort(item.elapsedSeconds)}</span>${quality}${bitrate}${stage}</div>
+        </div>
+        ${allowStop ? `<button class="tuner-stop" type="button" data-action="tuner-stop" data-tuner-id="${item.id}" aria-label="Stream auf Tuner ${index + 1} beenden" title="Stream beenden">${svg('stop')}</button>` : ''}
+      </article>`);
+    }
+    const summary = `<p class="tuner-panel-summary">${tuners.active} von ${tuners.total} Tunern belegt${tuners.overcommitted ? ' · laufende Streams über der neuen Grenze' : ''}${tuners.active === 0 ? ' · alle bereit' : ''}</p>`;
+    return `${summary}<div class="tuner-list">${rows.join('')}</div>`;
+  }
+
+  function nowPlayingItemsHtml(items, variant = 'overview') {
+    const nowSeconds = Date.now() / 1000;
+    return items.map((item) => {
+      const total = Math.max(1, item.stop - item.start);
+      const percent = Math.min(100, Math.max(0, ((nowSeconds - item.start) / total) * 100));
+      if (variant === 'epg') {
+        return `<article class="epg-card">
+          <div class="epg-card-top"><div class="now-channel"><span class="channel-chip">${item.channelNumber !== null ? escapeHtml(item.channelNumber) : '–'}</span><span class="channel-name-small">${escapeHtml(item.channelName)}</span></div><span class="epg-card-time">${formatTime(item.start)}–${formatTime(item.stop)}</span></div>
+          <h3>${escapeHtml(item.title)}</h3>
+          ${item.subtitle ? `<p>${escapeHtml(item.subtitle)}</p>` : ''}
+          ${item.description ? `<p class="epg-desc">${escapeHtml(item.description)}</p>` : ''}
+          <div class="progress" aria-hidden="true"><span style="width:${percent.toFixed(1)}%"></span></div>
+        </article>`;
+      }
+      return `<article class="now-item">
+        <div class="now-time"><span class="live-dot"></span><span>${formatTime(item.start)}–${formatTime(item.stop)}</span></div>
+        <div class="now-content">
+          <div class="now-channel"><span class="channel-chip">${item.channelNumber !== null ? escapeHtml(item.channelNumber) : '–'}</span><span class="channel-name-small">${escapeHtml(item.channelName)}</span></div>
+          <h3>${escapeHtml(item.title)}</h3>
+          ${item.subtitle ? `<p>${escapeHtml(item.subtitle)}</p>` : ''}
+          <div class="progress" aria-hidden="true"><span style="width:${percent.toFixed(1)}%"></span></div>
+        </div>
+      </article>`;
+    }).join('');
+  }
+
+  function renderLogs(entries, limit = 7) {
+    if (!entries || entries.length === 0) return '<p class="tuner-empty-inline">Noch keine Meldungen vorhanden.</p>';
+    return entries.slice(0, limit).map((entry) => `<div class="log-row"><span class="log-time">${escapeHtml(formatTime(Date.parse(entry.time) / 1000))}</span><span class="log-dot is-${escapeHtml(entry.level)}"></span><div class="log-message"><span class="log-scope">${escapeHtml(entry.scope)}</span>${escapeHtml(entry.message)}</div></div>`).join('');
+  }
+
+  function updateOverviewPage() {
+    const status = state.status;
+    const hero = document.getElementById('ov-hero');
+    if (!hero) return;
+    if (!status) {
+      setHtmlCached(hero, `<section class="hero-card"><div class="hero-copy"><span class="hero-kicker">${svg('signal')} Verbinde …</span><h2>Zattoo Bridge wird vorbereitet.</h2><p>Status, Sender und EPG werden geladen. Das dauert einen kurzen Moment.</p></div></section>`);
+      setHtmlCached(document.getElementById('ov-stats'), '', '');
+      setHtmlCached(document.getElementById('ov-now'), loadingBlock(), 'loading');
+      setHtmlCached(document.getElementById('ov-tuners'), loadingBlock(), 'loading');
+      setHtmlCached(document.getElementById('ov-urls'), loadingBlock(), 'loading');
+      setHtmlCached(document.getElementById('ov-logs'), loadingBlock(), 'loading');
+      return;
+    }
+
+    const connection = status.connection;
+    const demo = status.app.demo;
+    const connected = connection.state === 'connected';
+    const channels = status.channels;
+    const epg = status.epg;
+
+    if (connected) {
+      const kickerClass = demo ? 'is-warning' : '';
+      const kicker = demo ? 'Demo-Modus aktiv' : 'Bereit für deinen Medienserver';
+      const title = demo ? 'Demo-Lineup. <span class="accent-text">Als HDHomeRun-Tuner.</span>' : 'Dein Zattoo-Abo. <span class="accent-text">Als HDHomeRun-Tuner.</span>';
+      let text;
+      if (demo) {
+        text = channels.enabled > 0
+          ? `${channels.enabled} Sender sind aktiv, davon ${channels.hdEnabled} in HD. Senderverwaltung, XMLTV und HDHomeRun-Ausgabe funktionieren vollständig – die Daten sind synthetisch.`
+          : 'Die Demo ist verbunden. Aktualisiere die Senderliste, um das Lineup zu laden.';
+      } else if (channels.enabled > 0) {
+        text = `${channels.hdEnabled} Sender in HD, ${channels.enabled} insgesamt aktiv${epg.programCount > 0 ? ` und ${formatNumber(epg.programCount)} Sendungen im EPG` : ''}. Füge die HDHomeRun-Adresse in Jellyfin, Plex oder Emby hinzu und nutze XMLTV für den Programmführer.`;
+      } else {
+        text = 'Die Verbindung zu Zattoo steht. Aktualisiere die Senderliste, um dein Lineup zusammenzustellen.';
+      }
+      const epgBusy = epg.refreshing || state.epgLocalBusy;
+      setHtmlCached(hero, `<section class="hero-card">
+        <div class="hero-copy">
+          <span class="hero-kicker ${kickerClass}">${svg('signal')} ${escapeHtml(kicker)}</span>
+          <h2>${title}</h2>
+          <p>${escapeHtml(text)}</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#/channels">${svg('channels')} Sender verwalten</a>
+            <button class="btn btn-ghost" type="button" data-action="epg-refresh" ${epgBusy || channels.enabled === 0 ? 'disabled' : ''}>${epgBusy ? '<span class="spinner"></span> EPG läuft …' : `${svg('calendar')} EPG aktualisieren`}</button>
+          </div>
+        </div>
+        <div class="hero-visual">
+          <div class="signal-orb"><strong>${channels.enabled}</strong><span>Sender aktiv</span><small>${channels.hdEnabled} HD · ${status.tuners.total} Tuner</small></div>
+        </div>
+      </section>`);
+    } else {
+      const isError = connection.state === 'error';
+      const isConnecting = connection.state === 'connecting';
+      const kickerClass = isError ? 'is-error' : isConnecting ? 'is-warning' : '';
+      const kicker = isError ? 'Verbindung benötigt Aufmerksamkeit' : isConnecting ? 'Anmeldung läuft' : 'Einrichtung';
+      const title = isError ? 'Zattoo-Verbindung prüfen.' : isConnecting ? 'Anmeldung bei Zattoo läuft.' : 'Dein Zattoo-Abo. <span class="accent-text">Als HDHomeRun-Tuner.</span>';
+      const text = isError
+        ? connection.message || 'Die Anmeldung ist fehlgeschlagen. Bitte Zugangsdaten und Verbindung prüfen.'
+        : isConnecting
+          ? 'Die Zattoo-Sitzung wird aufgebaut. Sender und EPG erscheinen automatisch, sobald die Anmeldung abgeschlossen ist.'
+          : 'Melde dich mit deinem Zattoo-Konto an. Danach stehen deine freien HD-Sender, der EPG als XMLTV und ein konfigurierbarer HDHomeRun-Empfänger bereit.';
+      setHtmlCached(hero, `<section class="hero-card">
+        <div class="hero-copy">
+          <span class="hero-kicker ${kickerClass}">${svg(isError ? 'alert' : 'shield')} ${escapeHtml(kicker)}</span>
+          <h2>${title}</h2>
+          <p>${escapeHtml(text)}</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#/settings">${svg('settings')} ${isError ? 'Zugangsdaten prüfen' : 'Zattoo verbinden'}</a>
+            ${isError ? `<button class="btn btn-ghost" type="button" data-action="connection-test">${svg('refresh')} Erneut versuchen</button>` : ''}
+          </div>
+        </div>
+        <div class="hero-visual"><div class="signal-orb"><strong>${status.tuners.total}</strong><span>Tuner bereit</span><small>HDHomeRun · XMLTV</small></div></div>
+      </section>`);
+    }
+
+    const tunerMiniCount = Math.max(1, status.tuners.total);
+    const miniBars = Array.from({ length: Math.min(tunerMiniCount, 16) }, (_, index) => `<span class="${index < status.tuners.active ? 'is-on' : ''}"></span>`).join('');
+    const epgMetaText = epg.refreshing
+      ? `<span class="spinner" style="width:11px;height:11px"></span> EPG wird aktualisiert …`
+      : epg.fetchedAt
+        ? `<strong>${epg.channelCount}</strong> Sender · ${status.settings.epgDays} Tage`
+        : 'Noch nicht geladen';
+    const tunerMeta = status.tuners.overcommitted
+      ? `<strong>${status.tuners.active}</strong> aktiv · Grenze ${status.tuners.total}`
+      : `<strong>${status.tuners.available}</strong> frei${status.tuners.active > 0 ? ` · ${status.tuners.active} aktiv` : ''}`;
+    setHtmlCached(document.getElementById('ov-stats'), [
+      statCard({ iconName: 'channels', label: 'Aktive Sender', value: formatNumber(channels.enabled), meta: `<strong>${channels.hdEnabled} HD</strong>${channels.sdFallbackEnabled > 0 ? ` · ${channels.sdFallbackEnabled} SD-Fallback` : ''}${channels.drmPassthrough > 0 ? ` · ${channels.drmPassthrough} DRM durchgereicht` : ''}${channels.drm > 0 ? ` · ${channels.drm} nur DRM` : ''}` }),
+      statCard({ tone: 'is-blue', iconName: 'calendar', label: 'Sendungen im EPG', value: formatNumber(epg.programCount), meta: epgMetaText }),
+      statCard({ tone: 'is-amber', iconName: 'hdhr', label: 'Tuner', value: `${status.tuners.active} / ${status.tuners.total}`, meta: tunerMeta, extra: `<div class="tuner-mini" aria-hidden="true">${miniBars}</div>` }),
+      statCard({ tone: 'is-violet', iconName: 'shield', label: 'Verbindung', value: connected ? (demo ? 'Demo' : 'Online') : connection.state === 'error' ? 'Offline' : connection.state === 'connecting' ? 'Startet' : 'Offen', meta: connected ? escapeHtml(connection.accountLabel || (demo ? 'Testkonto' : 'Zattoo')) : escapeHtml(connection.message || 'Nicht konfiguriert') }),
+    ].join(''));
+
+    setHtmlCached(document.getElementById('ov-now'), status.nowPlaying.length > 0
+      ? nowPlayingItemsHtml(status.nowPlaying.slice(0, 6), 'overview')
+      : epg.refreshing
+        ? loadingBlock('EPG wird geladen – Sendungen erscheinen gleich …')
+        : emptyBlock({ icon: 'calendar', title: 'Noch keine Sendungen', text: channels.enabled === 0 ? 'Aktiviere zuerst Sender, damit der Programmführer geladen werden kann.' : 'Der EPG wurde noch nicht geladen. Starte die Aktualisierung auf der EPG-Seite.', action: `<a class="btn btn-sm btn-soft" href="#/epg">${svg('calendar')} Zum EPG</a>` }));
+    document.getElementById('ov-now-meta').textContent = status.nowPlaying.length > 0 ? `${status.nowPlaying.length} gerade live` : '';
+
+    setHtmlCached(
+      document.getElementById('ov-tuners'),
+      `${tunerRowsHtml(status.tuners, status.tuners.total, true)}<p class="tuner-footnote">Streams werden als MPEG-TS ausgeliefert. Ein neuer Stream belegt den nächsten freien Tuner; sind alle belegt, antwortet die Bridge mit HTTP 503.</p>`,
+      tunerRowsKey(status.tuners, status.tuners.total),
+    );
+    setHtmlCached(document.getElementById('ov-urls'), [
+      urlRow('hdhr', 'HDHomeRun-Gerät', status.urls.base),
+      urlRow('calendar', 'XMLTV-Programmführer', status.urls.epg),
+      urlRow('list', 'M3U-Playlist (optional)', status.urls.m3u),
+    ].join(''), `${status.urls.base}|${status.urls.epg}|${status.urls.m3u}`);
+    setHtmlCached(document.getElementById('ov-logs'), renderLogs(state.logs, 6), JSON.stringify(state.logs.slice(0, 6)));
+  }
+
+  function channelStateInfo(channel) {
+    if (channel.eligible && channel.enabled) return { label: 'Aktiv', cls: 'is-connected' };
+    if (channel.eligible && !channel.enabled) return { label: 'Deaktiviert', cls: '' };
+    switch (channel.status) {
+      case 'drm': return { label: 'Nur DRM-Stream-Typen', cls: 'is-error' };
+      case 'not_subscribed': return { label: 'Nicht im Abo', cls: 'is-warning' };
+      case 'unsupported': return { label: 'Nicht unterstützt', cls: 'is-warning' };
+      case 'radio': return { label: 'Radio', cls: '' };
+      default: return { label: 'Nicht verfügbar', cls: '' };
+    }
+  }
+
+  function qualityBadges(channel) {
+    if (channel.eligible && channel.quality) {
+      const main = channel.quality === 'uhd'
+        ? '<span class="badge badge-violet">UHD</span>'
+        : channel.quality === 'hd'
+          ? '<span class="badge badge-hd">HD</span>'
+          : '<span class="badge badge-sd">SD</span>';
+      return `${main}${channel.drmProtected ? '<span class="badge badge-amber" title="Wird als klarer HLS7-/HLS-/DASH-Stream durchgereicht">DRM</span>' : ''}${channel.sdFallback ? '<span class="badge badge-amber">SD-Fallback</span>' : ''}`;
+    }
+    if (channel.status === 'drm') return '<span class="badge badge-red">DRM</span>';
+    if (channel.status === 'not_subscribed') return '<span class="badge badge-blue">Kein Abo</span>';
+    if (channel.status === 'unsupported') return '<span class="badge badge-amber">Nicht unterstützt</span>';
+    return '';
+  }
+
+  function updateFilterButtons() {
+    document.querySelectorAll('#channel-toolbar [data-filter]').forEach((button) => {
+      button.classList.toggle('is-active', button.dataset.filter === state.channelFilters.filter);
+    });
+  }
+
+  function channelSummaryMarkup(stats, hasLoaded) {
+    if (!stats || stats.total === 0) {
+      return `<span class="chip"><span class="chip-dot"></span>${hasLoaded ? 'Keine Sender geladen' : 'Sender werden geladen …'}</span>`;
+    }
+    return [
+      `<span class="chip is-accent"><span class="chip-dot is-connected"></span><strong>${stats.enabled}</strong> aktiv</span>`,
+      `<span class="chip"><span class="chip-dot"></span><strong>${stats.hdEnabled}</strong> HD</span>`,
+      stats.sdFallbackEnabled > 0 ? `<span class="chip is-amber"><span class="chip-dot is-warning"></span><strong>${stats.sdFallbackEnabled}</strong> SD-Fallback</span>` : '',
+      stats.drmPassthrough > 0 ? `<span class="chip"><span class="chip-dot is-connected"></span><strong>${stats.drmPassthrough}</strong> DRM durchgereicht</span>` : '',
+      stats.drm > 0 ? `<span class="chip"><span class="chip-dot is-error"></span><strong>${stats.drm}</strong> nur DRM-Stream-Typen</span>` : '',
+      stats.notSubscribed > 0 ? `<span class="chip"><span class="chip-dot"></span><strong>${stats.notSubscribed}</strong> nicht im Abo</span>` : '',
+      stats.unsupported > 0 ? `<span class="chip"><span class="chip-dot"></span><strong>${stats.unsupported}</strong> nicht unterstützt</span>` : '',
+    ].filter(Boolean).join('');
+  }
+
+  function channelListRenderKey() {
+    return JSON.stringify({
+      connection: state.status?.connection?.state ?? null,
+      fetchedAt: state.status?.channels?.lastFetchedAt ?? null,
+      loading: state.channelsLoading,
+      error: state.channelsError,
+      filters: state.channelFilters,
+      channels: state.channels.map((channel) => [channel.id, channel.name, channel.enabled, channel.eligible, channel.number, channel.status, channel.note, channel.quality, channel.hd, channel.sdFallback, channel.drmProtected, channel.logoUrl]),
+    });
+  }
+
+  function updateChannelsPage() {
+    updateChannelsSummary();
+    const key = channelListRenderKey();
+    if (key !== state.lastChannelListKey) renderChannelList();
+  }
+
+  function updateChannelsSummary() {
+    const summary = document.getElementById('channel-summary');
+    if (!summary) return;
+    const stats = state.status?.channels ?? null;
+    summary.innerHTML = channelSummaryMarkup(stats, Boolean(state.status?.channels?.lastFetchedAt));
+    const toolbar = document.getElementById('channel-toolbar');
+    if (toolbar) toolbar.hidden = state.channels.length === 0;
+    const refresh = document.querySelector('[data-action="channels-refresh"]');
+    if (refresh) refresh.disabled = state.channelsBusy || state.status?.connection?.state !== 'connected';
+    const allOn = document.querySelector('[data-action="channels-all-on"]');
+    const allOff = document.querySelector('[data-action="channels-all-off"]');
+    const hasEligible = Boolean(stats && stats.eligible > 0);
+    if (allOn) allOn.disabled = state.channelsBusy || !hasEligible;
+    if (allOff) allOff.disabled = state.channelsBusy || !hasEligible;
+    const refreshIcon = refresh?.querySelector('svg');
+    if (refreshIcon) refreshIcon.style.animation = state.channelsBusy ? 'spin .9s linear infinite' : '';
+  }
+
+  function populateGroupSelect() {
+    const select = document.getElementById('channel-group');
+    if (!select) return;
+    const groups = [];
+    for (const channel of state.channels) {
+      if (channel.group && !groups.includes(channel.group)) groups.push(channel.group);
+    }
+    if (!groups.includes(state.channelFilters.group) && state.channelFilters.group !== 'all') {
+      state.channelFilters.group = 'all';
+    }
+    select.innerHTML = `<option value="all">Alle Gruppen</option>${groups.map((group) => `<option value="${escapeHtml(group)}">${escapeHtml(group)}</option>`).join('')}`;
+    select.value = state.channelFilters.group;
+  }
+
+  function renderChannelList() {
+    const list = document.getElementById('channel-list');
+    if (!list) return;
+    const finish = () => { state.lastChannelListKey = channelListRenderKey(); };
+    const countEl = document.getElementById('channel-count');
+    const rightEl = document.getElementById('channel-count-right');
+    const connected = state.status?.connection?.state === 'connected';
+    const stats = state.status?.channels;
+
+    if (state.channelsLoading && state.channels.length === 0) {
+      if (countEl) countEl.textContent = 'Sender werden geladen …';
+      if (rightEl) rightEl.textContent = '';
+      list.innerHTML = loadingBlock('Sender werden geladen …');
+      finish();
+      return;
+    }
+    if (state.channelsError) {
+      if (countEl) countEl.textContent = 'Senderliste nicht verfügbar';
+      if (rightEl) rightEl.textContent = '';
+      list.innerHTML = emptyBlock({ icon: 'alert', title: 'Senderliste konnte nicht geladen werden', text: state.channelsError, action: `<button class="btn btn-sm btn-soft" type="button" data-action="channels-refresh">${svg('refresh')} Erneut versuchen</button>` });
+      finish();
+      return;
+    }
+    if (state.channels.length === 0) {
+      if (countEl) countEl.textContent = connected ? 'Noch keine Sender geladen' : 'Nicht verbunden';
+      if (rightEl) rightEl.textContent = '';
+      if (!connected) {
+        list.innerHTML = emptyBlock({ icon: 'shield', title: 'Zuerst Zattoo verbinden', text: 'Ohne Verbindung zu deinem Zattoo-Konto kann die Senderliste nicht geladen werden.', action: `<a class="btn btn-sm btn-primary" href="#/settings">${svg('settings')} Zattoo verbinden</a>` });
+      } else if (connected && !stats?.lastFetchedAt) {
+        list.innerHTML = loadingBlock('Senderliste wird von Zattoo geladen. Das kann einen Moment dauern …');
+      } else {
+        list.innerHTML = emptyBlock({ icon: 'channels', title: 'Keine nutzbaren Sender gefunden', text: 'Für dein Abo sind derzeit keine freien, unterstützten Sender verfügbar. Prüfe den Abo-Status oder aktualisiere die Liste.', action: `<button class="btn btn-sm btn-soft" type="button" data-action="channels-refresh">${svg('refresh')} Liste aktualisieren</button>` });
+      }
+      finish();
+      return;
+    }
+
+    const search = state.channelFilters.search.trim().toLowerCase();
+    const filter = state.channelFilters.filter;
+    const group = state.channelFilters.group;
+    const sorted = [...state.channels].sort((a, b) => {
+      if (a.eligible !== b.eligible) return a.eligible ? -1 : 1;
+      if (a.number !== null && b.number !== null) return a.number - b.number;
+      return (a.order ?? 0) - (b.order ?? 0);
+    });
+    const filtered = sorted.filter((channel) => {
+      if (group !== 'all' && channel.group !== group) return false;
+      if (search) {
+        const haystack = `${channel.name} ${channel.id} ${channel.group} ${channel.number ?? ''}`.toLowerCase();
+        if (!haystack.includes(search)) return false;
+      }
+      switch (filter) {
+        case 'active': return channel.eligible && channel.enabled;
+        case 'hd': return channel.eligible && channel.hd;
+        case 'sd': return channel.eligible && !channel.hd;
+        case 'inactive': return channel.eligible && !channel.enabled;
+        case 'unavailable': return !channel.eligible;
+        default: return true;
+      }
+    });
+
+    if (countEl) countEl.textContent = `${filtered.length} von ${state.channels.length} Sendern`;
+    if (rightEl) rightEl.textContent = stats ? `Lineup: ${formatNumber(stats.enabled)} aktiv` : '';
+    if (filtered.length === 0) {
+      list.innerHTML = emptyBlock({ icon: 'search', title: 'Keine Sender für diesen Filter', text: 'Passe Suche, Gruppe oder Filter an, um andere Sender zu sehen.', action: `<button class="btn btn-sm btn-soft" type="button" data-action="channels-reset-filters">${svg('refresh')} Filter zurücksetzen</button>` });
+      finish();
+      return;
+    }
+
+    list.innerHTML = filtered.map((channel) => {
+      const stateInfo = channelStateInfo(channel);
+      const logo = channel.logoUrl ? `<img class="channel-logo-img" src="${escapeHtml(channel.logoUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '';
+      const note = channel.note ? ` · <span class="note">${escapeHtml(channel.note)}</span>` : '';
+      const rowClass = !channel.eligible ? ' is-unavailable' : channel.enabled ? '' : ' is-off';
+      return `<div class="channel-row${rowClass}" data-channel-row="${escapeHtml(channel.id)}">
+        <div class="channel-num">${channel.number !== null ? escapeHtml(channel.number) : '–'}</div>
+        <div class="channel-logo ${tintClass(channel.id)}"><span class="logo-fallback">${escapeHtml(initialsFor(channel.name))}</span>${logo}</div>
+        <div class="channel-main">
+          <div class="channel-name-line"><strong>${escapeHtml(channel.name)}</strong>${qualityBadges(channel)}</div>
+          <div class="channel-sub">${escapeHtml(channel.group)} · ${escapeHtml(channel.id)}${note}</div>
+        </div>
+        <div class="state-cell"><span class="state-dot ${stateInfo.cls}"></span><span>${escapeHtml(stateInfo.label)}</span></div>
+        <button class="switch" type="button" role="switch" aria-checked="${channel.enabled}" aria-label="${escapeHtml(channel.name)} ${channel.enabled ? 'deaktivieren' : 'aktivieren'}" title="${channel.eligible ? (channel.enabled ? 'Deaktivieren' : 'Aktivieren') : 'Dieser Sender kann nicht aktiviert werden'}" data-action="toggle-channel" data-channel-id="${escapeHtml(channel.id)}" data-enable="${channel.enabled ? 'false' : 'true'}" ${!channel.eligible ? 'disabled' : ''}></button>
+      </div>`;
+    }).join('');
+    enhanceImages(list);
+    finish();
+  }
+
+  function updateEpgPage() {
+    const status = state.status;
+    const statusEl = document.getElementById('epg-status');
+    const linksEl = document.getElementById('epg-links');
+    const nowEl = document.getElementById('epg-now');
+    const nowMeta = document.getElementById('epg-now-meta');
+    if (!statusEl || !linksEl || !nowEl) return;
+    if (!status) {
+      setHtmlCached(statusEl, loadingBlock(), 'loading');
+      setHtmlCached(linksEl, loadingBlock(), 'loading');
+      setHtmlCached(nowEl, loadingBlock(), 'loading');
+      return;
+    }
+    const connected = status.connection.state === 'connected';
+    const enabled = status.channels.enabled;
+    const meta = status.epg;
+    const busy = meta.refreshing || state.epgLocalBusy;
+
+    setHtmlCached(linksEl, [
+      urlRow('calendar', 'XMLTV (unkomprimiert)', status.urls.epg),
+      urlRow('server', 'XMLTV (gzip, für langsame Verbindungen)', status.urls.epgGz),
+    ].join(''), `${status.urls.epg}|${status.urls.epgGz}`);
+
+    document.querySelectorAll('[data-action="epg-refresh"]').forEach((button) => {
+      button.disabled = !connected || enabled === 0 || busy;
+      const renderKey = busy ? 'busy' : 'idle';
+      if (button.dataset.renderKey !== renderKey) {
+        button.dataset.renderKey = renderKey;
+        button.innerHTML = busy ? '<span class="spinner"></span> EPG wird aktualisiert' : `${svg('refresh')} EPG aktualisieren`;
+      }
+    });
+
+    let html;
+    if (!connected) {
+      html = emptyBlock({ icon: 'shield', title: 'Zattoo ist nicht verbunden', text: 'Sobald die Anmeldung abgeschlossen ist, wird der Programmführer automatisch im Hintergrund geladen.', action: `<a class="btn btn-sm btn-primary" href="#/settings">${svg('settings')} Zattoo verbinden</a>` });
+    } else if (enabled === 0) {
+      html = emptyBlock({ icon: 'channels', title: 'Noch keine Sender aktiviert', text: 'Aktiviere mindestens einen Sender. Der EPG wird nur für nutzbare, aktivierte Sender in die XMLTV-Datei übernommen.', action: `<a class="btn btn-sm btn-primary" href="#/channels">${svg('channels')} Sender auswählen</a>` });
+    } else {
+      const coverage = enabled > 0 ? Math.round((Math.min(meta.channelCount, enabled) / enabled) * 100) : 0;
+      html = `<div class="epg-stat-row"><div class="epg-big">${formatNumber(meta.programCount)}<small>Sendungen</small></div><span class="chip ${meta.channelCount >= enabled ? 'is-accent' : ''}"><span class="chip-dot ${meta.channelCount >= enabled ? 'is-connected' : ''}"></span><strong>${meta.channelCount}</strong> von ${enabled} Sendern</span></div>`;
+      if (meta.refreshing) {
+        const percent = meta.progressTotal > 0 ? Math.round((meta.progressDone / meta.progressTotal) * 100) : 0;
+        html += `<div class="epg-progress"><div class="epg-progress-top"><span>${meta.fetchedAt ? 'Aktualisierung läuft' : 'Erster Import läuft'}</span><span class="mono">${meta.progressDone} / ${meta.progressTotal} · ${percent} %</span></div><div class="progress"><span style="width:${percent}%"></span></div></div>`;
+      }
+      if (meta.fetchedAt) {
+        html += `<div class="epg-facts">
+          <div class="fact"><span>Zuletzt aktualisiert</span><strong>${escapeHtml(formatIsoDateTime(meta.fetchedAt))} · ${escapeHtml(timeAgo(meta.fetchedAt))}</strong></div>
+          <div class="fact"><span>Zeitraum</span><strong>${meta.rangeStart !== null && meta.rangeEnd !== null ? `${formatLocalDateTime(meta.rangeStart)} – ${formatLocalDateTime(meta.rangeEnd)}` : '–'}</strong></div>
+          <div class="fact"><span>Zeitzone</span><strong>${escapeHtml(status.settings.timezone)}</strong></div>
+          <div class="fact"><span>Abdeckung</span><strong>${coverage} % der aktiven Sender</strong></div>
+        </div>
+        <div class="progress" aria-hidden="true"><span style="width:${coverage}%"></span></div>`;
+      } else if (!meta.refreshing) {
+        html += `<div class="notice is-info">${svg('info')}<span>Es sind noch keine EPG-Daten geladen. Starte die Aktualisierung über den Button oben rechts.</span></div>`;
+      }
+      if (meta.lastError) {
+        html += `<div class="notice">${svg('alert')}<span>${escapeHtml(meta.lastError)}</span></div>`;
+      }
+    }
+    setHtmlCached(statusEl, html);
+
+    if (status.nowPlaying.length > 0) {
+      setHtmlCached(nowEl, nowPlayingItemsHtml(status.nowPlaying, 'epg'), `${Math.floor(Date.now() / 4000)}|${JSON.stringify(status.nowPlaying)}`);
+      nowMeta.textContent = `${status.nowPlaying.length} Sender gerade live`;
+    } else if (meta.refreshing) {
+      setHtmlCached(nowEl, loadingBlock('Programmdaten werden geladen …'), 'loading');
+      nowMeta.textContent = '';
+    } else {
+      setHtmlCached(nowEl, emptyBlock({ icon: 'clock', title: 'Gerade keine Programmdaten', text: connected && enabled > 0 ? 'Für die aktuelle Zeit liegen noch keine EPG-Einträge vor. Starte eine Aktualisierung oder prüfe später wieder.' : 'Sobald Sender aktiviert und EPG-Daten geladen sind, siehst du hier, was gerade läuft.' }), 'empty');
+      nowMeta.textContent = '';
+    }
+  }
+
+  function updateHdhomerunPage() {
+    const status = state.status;
+    const urlsEl = document.getElementById('hdhr-urls');
+    if (!urlsEl) return;
+    if (!status) {
+      setHtmlCached(urlsEl, loadingBlock(), 'loading');
+      setHtmlCached(document.getElementById('hdhr-tuners'), loadingBlock(), 'loading');
+      return;
+    }
+    const settings = status.settings;
+    const tuners = status.tuners;
+    const pending = state.hdhr.tunerPending !== null ? state.hdhr.tunerPending : settings.tunerCount;
+    const saving = state.hdhr.savingTuners;
+
+    const deviceName = document.getElementById('hdhr-device-name');
+    const deviceId = document.getElementById('hdhr-device-id');
+    const deviceTuners = document.getElementById('hdhr-device-tuners');
+    const deviceStatus = document.getElementById('hdhr-device-status');
+    if (deviceName) deviceName.textContent = settings.friendlyName;
+    if (deviceId) deviceId.textContent = `ID ${settings.deviceId}`;
+    if (deviceTuners) deviceTuners.textContent = String(settings.tunerCount);
+    if (deviceStatus) deviceStatus.textContent = status.connection.state === 'connected' ? 'Bereit' : 'Offline';
+
+    const savingIndicator = document.getElementById('hdhr-saving-indicator');
+    if (savingIndicator) savingIndicator.hidden = !saving;
+
+    const valueEl = document.getElementById('hdhr-tuner-value');
+    if (valueEl) valueEl.textContent = String(pending);
+    const range = document.getElementById('hdhr-tuner-range');
+    if (range) {
+      if (state.hdhr.tunerPending === null) range.value = String(pending);
+      else range.value = String(pending);
+      range.style.setProperty('--range-percent', `${((pending - 1) / 15) * 100}%`);
+      range.disabled = saving;
+    }
+    const dec = document.getElementById('hdhr-tuner-dec');
+    const inc = document.getElementById('hdhr-tuner-inc');
+    if (dec) dec.disabled = saving || pending <= 1;
+    if (inc) inc.disabled = saving || pending >= 16;
+
+    const items = Array.isArray(tuners.items) ? tuners.items : [];
+    const highestActive = items.reduce((max, item) => Math.max(max, item.tuner), -1);
+    const displayTotal = Math.max(pending, highestActive + 1);
+    const slotIndexes = [];
+    for (let index = 0; index < displayTotal; index += 1) slotIndexes.push(index);
+    const slotsEl = document.getElementById('hdhr-tuner-slots');
+    if (slotsEl) {
+      const slotsHtml = slotIndexes.map((index) => {
+        const active = items.find((item) => item.tuner === index);
+        const extra = index >= pending;
+        const className = active ? (active.stage === 'streaming' ? 'is-active' : 'is-starting') : extra ? 'is-extra' : '';
+        return `<div class="tuner-slot ${className}"><span class="slot-light"></span><strong>Tuner ${index + 1}</strong><span>${active ? escapeHtml(active.channelName) : extra ? 'Überhang' : 'Bereit'}</span></div>`;
+      }).join('');
+      setHtmlCached(slotsEl, slotsHtml, `${displayTotal}|${JSON.stringify(items.map((item) => [item.tuner, item.stage, item.channelName]))}`);
+    }
+
+    const nameInput = document.getElementById('hdhr-name-input');
+    if (nameInput) {
+      if (!state.hdhr.nameDirty && document.activeElement !== nameInput) nameInput.value = settings.friendlyName;
+      nameInput.disabled = state.hdhr.savingName;
+    }
+    const nameSave = document.getElementById('hdhr-name-save');
+    if (nameSave) {
+      nameSave.disabled = state.hdhr.savingName;
+      const renderKey = state.hdhr.savingName ? 'saving' : 'idle';
+      if (nameSave.dataset.renderKey !== renderKey) {
+        nameSave.dataset.renderKey = renderKey;
+        nameSave.innerHTML = state.hdhr.savingName ? '<span class="spinner"></span> Speichert …' : `${svg('check')} Speichern`;
+      }
+    }
+
+    setHtmlCached(urlsEl, [
+      urlRow('hdhr', 'Geräteadresse (HDHomeRun)', status.urls.base),
+      urlRow('list', 'Lineup (JSON)', status.urls.lineup),
+      urlRow('calendar', 'XMLTV-Programmführer', status.urls.epg),
+    ].join(''), `${status.urls.base}|${status.urls.lineup}|${status.urls.epg}`);
+    setHtmlCached(document.getElementById('hdhr-tuners'), tunerRowsHtml(tuners, tuners.total, true), tunerRowsKey(tuners, tuners.total));
+  }
+
+  function updateSettingsPage() {
+    if (!state.status) return;
+    const form = document.getElementById('settings-form');
+    if (form && form.dataset.populated !== '1') populateSettingsForm();
+    updateAccountUi();
+    const ffmpegEl = document.getElementById('ffmpeg-status');
+    if (ffmpegEl) {
+      const ffmpeg = state.status.ffmpeg;
+      if (ffmpeg.available) {
+        ffmpegEl.className = 'field-hint';
+        ffmpegEl.innerHTML = `FFmpeg <strong>${escapeHtml(ffmpeg.version || '')}</strong> ist verfügbar.`;
+      } else {
+        ffmpegEl.className = 'field-hint is-error';
+        ffmpegEl.textContent = ffmpeg.error || 'FFmpeg ist nicht verfügbar.';
+      }
+    }
+    updateSettingsSaveStatus();
+  }
+
+  /* ---------- Konto / Einstellungen UI ---------- */
+
+  function fillAccountEmail(force = false) {
+    const input = document.getElementById('zattoo-email');
+    if (!input) return;
+    const email = state.status?.credentials?.email || '';
+    if (!state.settings.emailDirty && (force || document.activeElement !== input)) input.value = email;
+  }
+
+  function updateAccountUi() {
+    const status = state.status;
+    if (!status) return;
+    const demo = status.app.source === 'demo';
+    const credentials = status.credentials;
+    const connection = status.connection;
+    const demoNote = document.getElementById('account-demo-note');
+    const envNote = document.getElementById('account-env-note');
+    const formBlock = document.getElementById('account-form-block');
+    const accountState = document.getElementById('account-state');
+    const pill = document.getElementById('account-pill');
+    const form = document.getElementById('zattoo-form');
+    if (!formBlock || !accountState || !pill) return;
+
+    if (pill) {
+      const pillKey = `${statusPillKind(connection, demo)}|${connectionLabel(connection, demo)}`;
+      if (pill.dataset.renderKey !== pillKey) {
+        pill.dataset.renderKey = pillKey;
+        pill.className = `status-pill ${statusPillKind(connection, demo)}`;
+        pill.innerHTML = `<span class="dot"></span>${escapeHtml(connectionLabel(connection, demo))}`;
+      }
+    }
+
+    if (demo) {
+      if (demoNote) demoNote.hidden = false;
+      if (envNote) envNote.hidden = true;
+      formBlock.hidden = true;
+      return;
+    }
+    if (demoNote) demoNote.hidden = true;
+
+    if (credentials.source === 'environment') {
+      if (envNote) {
+        envNote.hidden = false;
+        setHtmlCached(envNote, `${svg('info')}<span>Die Zugangsdaten für <strong>${escapeHtml(credentials.email || '')}</strong> kommen aus Umgebungsvariablen. Sie können in der Oberfläche nicht geändert oder gelöscht werden. Entferne <strong>TVPROXY_ZATTOO_EMAIL</strong> und <strong>TVPROXY_ZATTOO_PASSWORD</strong>, um die Anmeldung hier zu verwalten.</span>`, credentials.email || '');
+      }
+      formBlock.hidden = true;
+      return;
+    }
+    if (envNote) envNote.hidden = true;
+    formBlock.hidden = false;
+
+    fillAccountEmail(false);
+    const busy = state.settings.accountBusy;
+    let stateClass = '';
+    let stateMarkup = '';
+    if (connection.state === 'connected') {
+      stateClass = 'is-connected';
+      stateMarkup = `<span class="status-dot is-connected"></span><div><strong>Verbunden als ${escapeHtml(connection.accountLabel || credentials.email || 'Zattoo-Konto')}</strong><p>Die Sitzung ist aktiv${connection.country ? ` · Region ${escapeHtml(connection.country)}` : ''}.</p></div>`;
+    } else if (connection.state === 'connecting') {
+      stateClass = 'is-warning';
+      stateMarkup = `<span class="spinner"></span><div><strong>Anmeldung läuft …</strong><p>Die Zattoo-Sitzung wird aufgebaut.</p></div>`;
+    } else if (connection.state === 'error') {
+      stateClass = 'is-error';
+      stateMarkup = `<span class="status-dot is-error"></span><div><strong>Verbindung fehlgeschlagen</strong><p>${escapeHtml(connection.message || 'Bitte Zugangsdaten prüfen und erneut versuchen.')}</p></div>`;
+    } else if (credentials.configured) {
+      stateMarkup = `<span class="status-dot is-unconfigured"></span><div><strong>Zugangsdaten gespeichert</strong><p>Die Verbindung wurde noch nicht hergestellt.</p></div>`;
+    } else {
+      stateMarkup = `<span class="status-dot"></span><div><strong>Noch keine Zugangsdaten gespeichert</strong><p>Melde dich mit deinem Zattoo-Konto an, um Sender und EPG zu laden.</p></div>`;
+    }
+    accountState.className = `account-state ${stateClass}`;
+    setHtmlCached(accountState, stateMarkup);
+
+    const submit = document.getElementById('zattoo-submit');
+    const testBtn = document.getElementById('account-test-btn');
+    const logoutBtn = document.getElementById('account-logout-btn');
+    const password = document.getElementById('zattoo-password');
+    if (submit) {
+      submit.disabled = busy;
+      const renderKey = busy ? 'busy' : 'idle';
+      if (submit.dataset.renderKey !== renderKey) {
+        submit.dataset.renderKey = renderKey;
+        submit.innerHTML = busy ? '<span class="spinner"></span> Anmeldung läuft …' : `${svg('shield')} Anmelden &amp; speichern`;
+      }
+    }
+    if (testBtn) testBtn.disabled = busy || !credentials.configured;
+    if (logoutBtn) logoutBtn.disabled = busy || !credentials.configured;
+    if (form) form.setAttribute('aria-busy', String(busy));
+    if (password) password.disabled = busy;
+  }
+
+  function updateSettingsSaveStatus() {
+    const statusEl = document.getElementById('settings-save-status');
+    const button = document.getElementById('settings-save-btn');
+    if (!statusEl || !button) return;
+    if (state.settings.saving) {
+      statusEl.className = 'save-status';
+      statusEl.innerHTML = '<span class="spinner"></span><span>Einstellungen werden gespeichert …</span>';
+      button.disabled = true;
+      button.innerHTML = '<span class="spinner"></span> Speichert …';
+      return;
+    }
+    button.disabled = false;
+    button.innerHTML = `${svg('check')} Einstellungen speichern`;
+    if (state.settings.dirty) {
+      statusEl.className = 'save-status is-dirty';
+      statusEl.innerHTML = `${svg('alert')} Ungespeicherte Änderungen`;
+      return;
+    }
+    if (state.settings.savedAt && Date.now() - state.settings.savedAt < 7000) {
+      statusEl.className = 'save-status is-saved';
+      statusEl.innerHTML = `${svg('check')} Änderungen gespeichert`;
+      return;
+    }
+    statusEl.className = 'save-status';
+    statusEl.textContent = 'Alle Änderungen sind gespeichert.';
+  }
+
+  /* ---------- Aktionen ---------- */
+
+  async function changeTunerCountTo(target) {
+    if (!state.status || state.hdhr.savingTuners) return;
+    const value = clampInteger(target, 1, 16);
+    const current = state.status.settings.tunerCount;
+    state.hdhr.tunerPending = null;
+    if (value === current) {
+      updateHdhomerunPage();
+      return;
+    }
+    const activeBefore = state.status.tuners.active;
+    state.hdhr.savingTuners = true;
+    state.hdhr.tunerPending = value;
+    updateHdhomerunPage();
+    try {
+      const result = await api('/api/settings', { method: 'PATCH', body: { tunerCount: value } });
+      if (state.status) {
+        state.status.settings = result.settings;
+        state.status.tuners = { ...result.tuners, items: state.status.tuners.items };
+      }
+      state.hdhr.savingTuners = false;
+      state.hdhr.tunerPending = null;
+      if (value < activeBefore) toast(`Tuner-Anzahl auf ${value} gesetzt. ${activeBefore} laufende Streams bleiben aktiv; neue warten auf einen freien Tuner.`, 'info');
+      else toast(`Tuner-Anzahl auf ${value} gesetzt.`, 'success');
+      await refreshData();
+    } catch (error) {
+      state.hdhr.savingTuners = false;
+      state.hdhr.tunerPending = null;
+      toast(error.message, 'error');
+      updateHdhomerunPage();
+    }
+  }
+
+  async function saveHdhomerunName() {
+    if (!state.status || state.hdhr.savingName) return;
+    const input = document.getElementById('hdhr-name-input');
+    const hint = document.getElementById('hdhr-name-hint');
+    if (!input) return;
+    const value = input.value.trim();
+    if (value.length === 0) {
+      hint.textContent = 'Der Gerätename darf nicht leer sein.';
+      hint.classList.add('is-error');
+      input.focus();
+      return;
+    }
+    hint.textContent = 'Erscheint bei der Gerätesuche und in den Tuner-Informationen.';
+    hint.classList.remove('is-error');
+    state.hdhr.savingName = true;
+    updateHdhomerunPage();
+    try {
+      const result = await api('/api/settings', { method: 'PATCH', body: { friendlyName: value } });
+      if (state.status) state.status.settings = result.settings;
+      state.hdhr.nameDirty = false;
+      input.value = result.settings.friendlyName;
+      state.hdhr.savingName = false;
+      toast('Gerätename gespeichert.', 'success');
+      await refreshData();
+    } catch (error) {
+      state.hdhr.savingName = false;
+      toast(error.message, 'error');
+      updateHdhomerunPage();
+    }
+  }
+
+  async function submitCredentials() {
+    if (state.settings.accountBusy || !state.status) return;
+    const emailInput = document.getElementById('zattoo-email');
+    const passwordInput = document.getElementById('zattoo-password');
+    const hint = document.getElementById('zattoo-hint');
+    if (!emailInput || !passwordInput) return;
+    const email = emailInput.value.trim();
+    const password = passwordInput.value;
+    if (email.length < 2) {
+      hint.textContent = 'Bitte E-Mail-Adresse oder Benutzernamen eingeben.';
+      hint.classList.add('is-error');
+      emailInput.focus();
+      return;
+    }
+    if (!password) {
+      hint.textContent = 'Bitte das Zattoo-Passwort eingeben.';
+      hint.classList.add('is-error');
+      passwordInput.focus();
+      return;
+    }
+    hint.textContent = 'Das Passwort wird nie an den Browser zurückgegeben und verschlüsselt auf diesem Gerät gespeichert.';
+    hint.classList.remove('is-error');
+    state.settings.accountBusy = true;
+    updateAccountUi();
+    try {
+      const result = await api('/api/credentials', { method: 'POST', body: { email, password } });
+      if (state.status) {
+        state.status.connection = result.connection;
+        state.status.channels = result.channels;
+        state.status.epg = result.epg;
+        state.status.credentials = { ...state.status.credentials, configured: true, email, source: 'stored' };
+      }
+      passwordInput.value = '';
+      state.settings.emailDirty = false;
+      toast('Mit Zattoo verbunden. Sender und EPG werden geladen.', 'success');
+      await refreshData();
+      await loadChannels(false);
+    } catch (error) {
+      toast(error.message, 'error');
+      await refreshData();
+    } finally {
+      state.settings.accountBusy = false;
+      if (state.page === 'settings') updateAccountUi();
+    }
+  }
+
+  async function testConnection() {
+    if (state.settings.accountBusy) return;
+    state.settings.accountBusy = true;
+    updateAccountUi();
+    try {
+      const result = await api('/api/connection/test', { method: 'POST' });
+      if (state.status) state.status.connection = result.connection;
+      toast('Verbindung zu Zattoo erfolgreich.', 'success');
+      await refreshData();
+    } catch (error) {
+      toast(error.message, 'error');
+      await refreshData();
+    } finally {
+      state.settings.accountBusy = false;
+      if (state.page === 'settings') updateAccountUi();
+    }
+  }
+
+  async function logout() {
+    if (state.settings.accountBusy) return;
+    if (!window.confirm('Zugangsdaten löschen und abmelden? Die lokal gespeicherten Sender- und EPG-Daten werden ebenfalls entfernt.')) return;
+    state.settings.accountBusy = true;
+    updateAccountUi();
+    try {
+      await api('/api/credentials', { method: 'DELETE' });
+      state.channels = [];
+      state.lastChannelsFetchedAt = null;
+      state.channelsError = null;
+      state.settings.emailDirty = false;
+      state.settings.accountBusy = false;
+      const email = document.getElementById('zattoo-email');
+      const password = document.getElementById('zattoo-password');
+      if (email) email.value = '';
+      if (password) password.value = '';
+      toast('Abgemeldet. Zugangsdaten und lokale Caches wurden gelöscht.', 'success');
+      await refreshData();
+    } catch (error) {
+      state.settings.accountBusy = false;
+      toast(error.message, 'error');
+    } finally {
+      state.settings.accountBusy = false;
+      if (state.page === 'settings') updateAccountUi();
+    }
+  }
+
+  async function saveSettings() {
+    const form = document.getElementById('settings-form');
+    if (!form || state.settings.saving) return;
+    if (!form.reportValidity()) return;
+    const data = new FormData(form);
+    const quality = form.querySelector('input[name="qualityPreference"]:checked');
+    if (!quality) {
+      toast('Bitte eine Bildqualität auswählen.', 'warning');
+      return;
+    }
+    const providerUrl = String(data.get('providerUrl') || '').trim();
+    const publicUrl = String(data.get('publicUrl') || '').trim();
+    const isHttp = (value) => /^https?:\/\//i.test(value);
+    if (!isHttp(providerUrl)) {
+      toast('Die Provider-URL muss mit http:// oder https:// beginnen.', 'warning');
+      return;
+    }
+    if (publicUrl && !isHttp(publicUrl)) {
+      toast('Die öffentliche Basis-URL muss mit http:// oder https:// beginnen oder leer bleiben.', 'warning');
+      return;
+    }
+    const body = {
+      qualityPreference: quality.value,
+      epgDays: Number(data.get('epgDays')),
+      epgPastHours: Number(data.get('epgPastHours')),
+      channelRefreshMinutes: Number(data.get('channelRefreshMinutes')),
+      epgRefreshMinutes: Number(data.get('epgRefreshMinutes')),
+      timezone: String(data.get('timezone') || 'Europe/Berlin'),
+      streamStartTimeoutSec: Number(data.get('streamStartTimeoutSec')),
+      ffmpegPath: String(data.get('ffmpegPath') || '').trim(),
+      providerUrl,
+      publicUrl,
+    };
+    state.settings.saving = true;
+    updateSettingsSaveStatus();
+    try {
+      const result = await api('/api/settings', { method: 'PATCH', body });
+      if (state.status) {
+        state.status.settings = result.settings;
+        state.status.channels = result.channels;
+        state.status.tuners = { ...result.tuners, items: state.status.tuners.items };
+        state.status.ffmpeg = result.ffmpeg;
+      }
+      state.settings.dirty = false;
+      state.settings.savedAt = Date.now();
+      toast('Einstellungen gespeichert.', 'success');
+      await refreshData();
+      if (state.page === 'settings') {
+        updateSettingsPage();
+        setTimeout(() => { if (state.page === 'settings') updateSettingsSaveStatus(); }, 7200);
+      }
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      state.settings.saving = false;
+      if (state.page === 'settings') updateSettingsSaveStatus();
+    }
+  }
+
+  async function refreshChannelsAction() {
+    if (state.channelsBusy) return;
+    state.channelsBusy = true;
+    updateChannelsSummary();
+    try {
+      const result = await api('/api/channels/refresh', { method: 'POST' });
+      if (state.status) state.status.channels = result.stats;
+      await loadChannels(false);
+      toast(`Senderliste aktualisiert: ${formatNumber(result.stats.enabled)} Sender aktiv.`, 'success');
+      await refreshData();
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      state.channelsBusy = false;
+      if (state.page === 'channels') {
+        updateChannelsSummary();
+        renderChannelList();
+      }
+    }
+  }
+
+  async function bulkToggleChannels(enabled) {
+    if (state.channelsBusy) return;
+    state.channelsBusy = true;
+    updateChannelsSummary();
+    try {
+      const result = await api('/api/channels/bulk', { method: 'POST', body: { enabled } });
+      if (state.status) state.status.channels = result.stats;
+      await loadChannels(false);
+      toast(enabled ? 'Alle nutzbaren Sender wurden aktiviert.' : 'Alle Sender wurden deaktiviert.', 'success');
+      await refreshData();
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      state.channelsBusy = false;
+      if (state.page === 'channels') {
+        updateChannelsSummary();
+        renderChannelList();
+      }
+    }
+  }
+
+  async function toggleChannel(button) {
+    if (!button || button.disabled) return;
+    const id = button.dataset.channelId;
+    const enable = button.dataset.enable === 'true';
+    button.disabled = true;
+    try {
+      const result = await api(`/api/channels/${encodeURIComponent(id)}`, { method: 'PATCH', body: { enabled: enable } });
+      const index = state.channels.findIndex((channel) => channel.id === id);
+      if (index >= 0) state.channels[index] = result.channel;
+      if (state.status) state.status.channels = result.stats;
+      updateShell();
+      if (state.page === 'channels') {
+        updateChannelsSummary();
+        renderChannelList();
+      }
+      if (state.page === 'overview') updatePage();
+    } catch (error) {
+      toast(error.message, 'error');
+      if (state.page === 'channels') renderChannelList();
+    }
+  }
+
+  function resetChannelFilters() {
+    state.channelFilters = { search: '', filter: 'all', group: 'all' };
+    const search = document.getElementById('channel-search');
+    if (search) search.value = '';
+    const group = document.getElementById('channel-group');
+    if (group) group.value = 'all';
+    updateFilterButtons();
+    renderChannelList();
+  }
+
+  async function triggerEpgRefresh() {
+    if (state.epgLocalBusy) return;
+    const status = state.status;
+    if (!status) return;
+    if (status.connection.state !== 'connected') {
+      toast('Zuerst muss Zattoo verbunden sein.', 'warning');
+      return;
+    }
+    if (status.channels.enabled === 0) {
+      toast('Aktiviere zuerst mindestens einen Sender.', 'warning');
+      return;
+    }
+    if (status.epg.refreshing) {
+      toast('Der EPG wird bereits aktualisiert.', 'info');
+      return;
+    }
+    state.epgLocalBusy = true;
+    if (state.page === 'overview' || state.page === 'epg') updatePage();
+    try {
+      const result = await api('/api/epg/refresh', { method: 'POST' });
+      if (result.alreadyRunning) {
+        toast('Der EPG wird bereits aktualisiert.', 'info');
+      } else {
+        state.status.epg.refreshing = true;
+        state.status.epg.lastError = null;
+        toast('EPG-Aktualisierung gestartet. Der erste Import kann einige Minuten dauern.', 'info');
+      }
+      if (state.page === 'overview' || state.page === 'epg') updatePage();
+      setTimeout(() => { void refreshData(); }, 700);
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      state.epgLocalBusy = false;
+      if (state.page === 'overview' || state.page === 'epg') updatePage();
+    }
+  }
+
+  async function stopTuner(id) {
+    try {
+      await api(`/api/tuners/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      toast('Stream wurde beendet.', 'info');
+      await refreshData();
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  }
+
+  /* ---------- Globale Ereignisse & Start ---------- */
+
+  document.addEventListener('click', (event) => {
+    const copyButton = event.target.closest('[data-copy-value]');
+    if (copyButton) {
+      void copyText(copyButton.dataset.copyValue || '');
+      return;
+    }
+    const actionEl = event.target.closest('[data-action]');
+    if (!actionEl) return;
+    const action = actionEl.dataset.action;
+    switch (action) {
+      case 'refresh-all':
+        void manualRefresh();
+        break;
+      case 'channels-refresh':
+        void refreshChannelsAction();
+        break;
+      case 'channels-all-on':
+        void bulkToggleChannels(true);
+        break;
+      case 'channels-all-off':
+        void bulkToggleChannels(false);
+        break;
+      case 'channels-reset-filters':
+        resetChannelFilters();
+        break;
+      case 'toggle-channel':
+        void toggleChannel(actionEl);
+        break;
+      case 'epg-refresh':
+        void triggerEpgRefresh();
+        break;
+      case 'hdhr-tuner-dec': {
+        const current = state.hdhr.tunerPending !== null ? state.hdhr.tunerPending : state.status?.settings?.tunerCount || 1;
+        void changeTunerCountTo(current - 1);
+        break;
+      }
+      case 'hdhr-tuner-inc': {
+        const current = state.hdhr.tunerPending !== null ? state.hdhr.tunerPending : state.status?.settings?.tunerCount || 1;
+        void changeTunerCountTo(current + 1);
+        break;
+      }
+      case 'connection-test':
+        void testConnection();
+        break;
+      case 'logout':
+        void logout();
+        break;
+      case 'tuner-stop':
+        void stopTuner(Number(actionEl.dataset.tunerId));
+        break;
+      default:
+        break;
+    }
+  });
+
+  async function init() {
+    renderNav();
+    window.addEventListener('hashchange', handleRoute);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') void refreshData();
+    });
+    handleRoute();
+    updateShell();
+    await refreshData();
+    setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshData();
+    }, 4000);
+    setInterval(() => {
+      if (state.page === 'settings' && !state.settings.saving) updateSettingsSaveStatus();
+    }, 3000);
+  }
+
+  void init();
+})();

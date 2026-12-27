@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#080c14">
+  <meta name="description" content="Zattoo-Abo als HDHomeRun-Tuner mit XMLTV-EPG für Jellyfin, Plex, Emby und mehr.">
+  <title>Zattoo Bridge · HDHomeRun &amp; XMLTV</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#/overview" aria-label="Zur Übersicht">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <circle cx="16" cy="18.5" r="2.8" fill="currentColor"/>
+            <path d="M10.2 13.2a8.4 8.4 0 0 1 11.6 0M6.5 9.3a13.5 13.5 0 0 1 19 0" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M12.8 23.5a4.8 4.8 0 0 1 6.4 0" stroke="#9db6ff" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <strong>Zattoo Bridge</strong>
+          <small>HDHomeRun + XMLTV</small>
+        </span>
+      </a>
+      <nav class="nav" id="nav" aria-label="Hauptnavigation"></nav>
+      <div class="sidebar-spacer"></div>
+      <div id="sidebar-status" class="sidebar-status"></div>
+      <p class="sidebar-note">Inoffizielles Projekt. Nicht mit Zattoo oder SiliconDust verbunden.</p>
+    </aside>
+
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-title">
+          <p class="eyebrow" id="page-eyebrow">Kontrollzentrum</p>
+          <h1 id="page-title">Übersicht</h1>
+        </div>
+        <div class="topbar-actions" id="topbar-actions"></div>
+      </header>
+      <main class="main" id="main" tabindex="-1">
+        <div id="error-banner" class="error-banner" role="alert" hidden></div>
+        <div id="demo-banner" class="demo-banner" role="status" hidden></div>
+        <div id="page" class="page" aria-live="off"></div>
+      </main>
+      <footer class="footer">
+        <span>Zattoo Bridge · lokale Brücke zwischen Zattoo und deinem Medienserver</span>
+        <span>Nur für das eigene, gültige Zattoo-Abo · DRM-geschützte Sender werden in HD per Widevine/FairPlay entschlüsselt</span>
+      </footer>
+    </div>
+  </div>
+
+  <div id="toasts" class="toasts" aria-live="polite" aria-atomic="true"></div>
+  <script src="/app.js" defer></script>
+</body>
+</html>

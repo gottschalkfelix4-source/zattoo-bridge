@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Container version="2">
+  <Name>zattoo-bridge</Name>
+  <Repository>ghcr.io/gottschalkfelix4-source/zattoo-bridge:latest</Repository>
+  <Registry>https://github.com/gottschalkfelix4-source/zattoo-bridge/pkgs/container/zattoo-bridge</Registry>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/gottschalkfelix4-source/zattoo-bridge/issues</Support>
+  <Project>https://github.com/gottschalkfelix4-source/zattoo-bridge</Project>
+  <Overview>Zattoo-Abo als HDHomeRun-Netzwerktuner für Jellyfin, Emby, Plex und Tvheadend – mit Senderverwaltung, XMLTV-EPG, M3U-Playlist sowie DRM-Unterstützung (Widevine und 1080p-FairPlay-HLS für die RTL-Gruppe). Für Widevine/1080p muss eine Widevine-L3-CDM-Datei als widevine.wvd im App-Daten-Ordner liegen. Nur im vertrauenswürdigen Heimnetz betreiben, die Verwaltungsoberfläche hat keinen Login.</Overview>
+  <Category>MediaServer:Video</Category>
+  <WebUI>http://[IP]:[PORT:8300]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/gottschalkfelix4-source/zattoo-bridge/main/unraid/zattoo-bridge.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/gottschalkfelix4-source/zattoo-bridge/main/public/favicon.svg</Icon>
+  <ExtraParams>--user=99:100 --restart=unless-stopped</ExtraParams>
+  <Config Name="Weboberfläche" Target="8300" Default="8300" Mode="tcp" Description="HTTP-Port der Weboberfläche, HDHomeRun-Endpunkte und XMLTV-Ausgabe" Type="Port" Display="always" Required="true" Mask="false">8300</Config>
+  <Config Name="App-Daten" Target="/app/data" Default="/mnt/user/appdata/zattoo-bridge" Mode="rw" Description="Konfiguration, verschlüsselte Zugangsdaten, Caches und widevine.wvd" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/zattoo-bridge</Config>
+  <Config Name="Zeitzone" Target="TZ" Default="Europe/Berlin" Mode="" Description="Zeitzone für Logs und Zeitstempel" Type="Variable" Display="always" Required="false" Mask="false">Europe/Berlin</Config>
+  <Config Name="Widevine-CDM" Target="TVPROXY_WIDEVINE_DEVICE" Default="widevine.wvd" Mode="" Description="Pfad zur Widevine-L3-CDM-Datei (.wvd), relativ zum App-Daten-Ordner oder absolut" Type="Variable" Display="always" Required="false" Mask="false">widevine.wvd</Config>
+  <Config Name="Python" Target="TVPROXY_PYTHON" Default="python3" Mode="" Description="Python-Executable für den Widevine-Helfer (pywidevine ist im Image installiert)" Type="Variable" Display="advanced" Required="false" Mask="false">python3</Config>
+</Container>

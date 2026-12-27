@@ -1,0 +1,34 @@
+{
+  "name": "zattoo-hdhomerun-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zattoo-Abo als HDHomeRun-Tuner mit XMLTV-EPG für den eigenen Medienserver",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:ui": "node scripts/ui-interactions.mjs",
+    "screenshots": "node scripts/ui-smoke.mjs"
+  },
+  "dependencies": {
+    "dotenv": "^17.2.3",
+    "express": "^5.1.0",
+    "zod": "^4.1.13"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.5",
+    "@types/node": "^24.10.1",
+    "fast-xml-parser": "^5.3.2",
+    "playwright-core": "^1.57.0",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.15"
+  }
+}

@@ -1,0 +1,17 @@
+services:
+  zattoo-bridge:
+    build: .
+    container_name: zattoo-hdhomerun-bridge
+    restart: unless-stopped
+    ports:
+      - "8300:8300"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - TZ=Europe/Berlin
+      - TVPROXY_DATA_DIR=/app/data
+      # Zugangsdaten können alternativ zur Weboberfläche aus der Umgebung kommen:
+      # - TVPROXY_ZATTOO_EMAIL=deine@mail.de
+      # - TVPROXY_ZATTOO_PASSWORD=dein-passwort
+      # Optional eigener Schlüssel für credentials.enc (Hex/Base64/Passphrase):
+      # - TVPROXY_MASTER_KEY=

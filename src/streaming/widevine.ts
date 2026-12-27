@@ -1,0 +1,177 @@
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { DecryptionKey, ResolvedStream } from '../domain/types.js';
+import { AppError } from '../errors.js';
+import type { Logger } from '../util/logger.js';
+import { redactSensitive } from '../util/logger.js';
+
+export interface WidevineOptions {
+  dataDir: string;
+  env?: NodeJS.ProcessEnv;
+  logger: Logger;
+  scriptPath?: string;
+}
+
+function defaultScriptPath(): string {
+  return fileURLToPath(new URL('../../scripts/widevine-keys.py', import.meta.url));
+}
+
+function isRelevantKey(key: DecryptionKey): boolean {
+  return /^[0-9a-f]{32}$/i.test(key.kid) && /^[0-9a-f]{32}$/i.test(key.key) && key.kid !== '0'.repeat(32);
+}
+
+/**
+ * Ermittelt Widevine-Inhaltsschlüssel über eine lokale pywidevine-Installation
+ * und einer CDM-Gerätedatei (.wvd). Die Lizenz-URL wird nur an den Helfer
+ * übergeben und nie geloggt.
+ */
+export class WidevineService {
+  private readonly dataDir: string;
+  private readonly python: string;
+  private readonly devicePath: string;
+  private readonly scriptPath: string;
+  private readonly logger: Logger;
+
+  constructor(options: WidevineOptions) {
+    const env = options.env ?? process.env;
+    this.dataDir = path.resolve(options.dataDir);
+    this.logger = options.logger;
+    this.python = env.TVPROXY_PYTHON?.trim() || (process.platform === 'win32' ? 'python' : 'python3');
+    const configuredDevice = env.TVPROXY_WIDEVINE_DEVICE?.trim();
+    this.devicePath = configuredDevice
+      ? (path.isAbsolute(configuredDevice) ? configuredDevice : path.resolve(this.dataDir, configuredDevice))
+      : path.join(this.dataDir, 'widevine.wvd');
+    this.scriptPath = options.scriptPath ?? defaultScriptPath();
+  }
+
+  get deviceFile(): string {
+    return this.devicePath;
+  }
+
+  isConfigured(): boolean {
+    return existsSync(this.devicePath) && existsSync(this.scriptPath);
+  }
+
+  /** Holt die Schlüssel für einen `dash_widevine`-Stream und gibt ihn mit decryptionKeys zurück. */
+  async decrypt(stream: ResolvedStream, signal?: AbortSignal): Promise<ResolvedStream> {
+    if (stream.streamType !== 'dash_widevine') return stream;
+    if (!stream.licenseUrl) {
+      throw new AppError('WIDEVINE_LICENSE_FAILED', 'Für den Widevine-Stream fehlt die Lizenz-URL.', 502);
+    }
+    if (!this.isConfigured()) {
+      throw new AppError('WIDEVINE_NOT_CONFIGURED', 'Widevine ist nicht eingerichtet: Es fehlt data/widevine.wvd oder der Helfer scripts/widevine-keys.py.', 503);
+    }
+
+    const pssh = await this.fetchPssh(stream, signal);
+    const keys = await this.fetchKeys(stream.licenseUrl, stream, pssh, signal);
+    return { ...stream, decryptionKeys: keys };
+  }
+
+  private async fetchPssh(stream: ResolvedStream, signal?: AbortSignal): Promise<string> {
+    let response: Response;
+    try {
+      response = await fetch(stream.url, {
+        headers: { ...stream.headers, Accept: 'application/dash+xml, application/xml, */*' },
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000),
+      });
+    } catch {
+      if (signal?.aborted) throw new AppError('ABORTED', 'Der Vorgang wurde abgebrochen.', 499);
+      throw new AppError('WIDEVINE_MANIFEST_FAILED', 'Das Widevine-DASH-Manifest konnte nicht geladen werden.', 502, true);
+    }
+    if (!response.ok) {
+      throw new AppError('WIDEVINE_MANIFEST_FAILED', `Das Widevine-DASH-Manifest meldet HTTP ${response.status}.`, 502, true);
+    }
+    const mpd = await response.text();
+    const match = /<cenc:pssh[^>]*>\s*([^<\s]+)\s*<\/cenc:pssh>/i.exec(mpd)
+      ?? /<(?:[a-z0-9]+:)?pssh[^>]*>\s*([^<\s]+)\s*<\/(?:[a-z0-9]+:)?pssh>/i.exec(mpd);
+    if (!match?.[1]) {
+      throw new AppError('WIDEVINE_MANIFEST_FAILED', 'Im DASH-Manifest wurde kein Widevine-PSSH gefunden.', 502);
+    }
+    return match[1];
+  }
+
+  private async fetchKeys(licenseUrl: string, stream: ResolvedStream, pssh: string, signal?: AbortSignal): Promise<DecryptionKey[]> {
+    const referer = stream.headers.Referer ?? stream.headers.referer;
+    const userAgent = stream.headers['User-Agent'] ?? stream.headers['user-agent'];
+    const payload = JSON.stringify({
+      device: this.devicePath,
+      licenseUrl,
+      pssh,
+      userAgent,
+      referer,
+      origin: referer ? new URL(referer).origin : undefined,
+    });
+
+    const result = await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
+      const child = spawn(this.python, [this.scriptPath], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+        env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
+      });
+      let stdout = '';
+      let stderr = '';
+      let settled = false;
+      let timer: NodeJS.Timeout | null = null;
+      const finish = (code: number | null): void => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        resolve({ code, stdout: stdout.slice(0, 20_000), stderr: stderr.slice(0, 20_000) });
+      };
+      const onAbort = (): void => {
+        try { child.kill(); } catch { /* ignorieren */ }
+        finish(null);
+      };
+      child.on('error', (error) => {
+        stderr += `spawn: ${error.message}`;
+        finish(null);
+      });
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
+      child.stdout.on('data', (chunk: string) => { stdout = (stdout + chunk).slice(-20_000); });
+      child.stderr.on('data', (chunk: string) => { stderr = (stderr + chunk).slice(-20_000); });
+      child.on('close', (code) => finish(code));
+      signal?.addEventListener('abort', onAbort, { once: true });
+      timer = setTimeout(() => {
+        try { child.kill(); } catch { /* ignorieren */ }
+        finish(null);
+      }, 30_000);
+      timer.unref?.();
+      child.stdin.end(payload);
+    });
+
+    if (signal?.aborted) throw new AppError('ABORTED', 'Der Vorgang wurde abgebrochen.', 499);
+    const line = result.stdout.split(/\r?\n/).map((entry) => entry.trim()).filter(Boolean).pop() ?? '';
+    let parsed: { keys?: Array<{ kid?: unknown; key?: unknown }>; error?: unknown };
+    try {
+      parsed = JSON.parse(line) as typeof parsed;
+    } catch {
+      parsed = {};
+    }
+    if (parsed.error) {
+      const reason = typeof parsed.error === 'string' ? parsed.error : 'unbekannt';
+      this.logger.warn('widevine', `Schlüsselabfrage fehlgeschlagen: ${redactSensitive(reason)}`);
+      throw new AppError('WIDEVINE_LICENSE_FAILED', `Widevine-Lizenz konnte nicht geladen werden (${redactSensitive(reason)}).`, 502);
+    }
+    if (!Array.isArray(parsed.keys)) {
+      const detail = result.stderr.trim() ? redactSensitive(result.stderr.trim().split(/\r?\n/).pop() ?? '') : '';
+      this.logger.warn('widevine', `Widevine-Helfer lieferte keine Schlüssel (Exit ${result.code ?? 'unbekannt'})${detail ? `: ${detail}` : ''}.`);
+      throw new AppError('WIDEVINE_LICENSE_FAILED', 'Der Widevine-Helfer hat keine Schlüssel geliefert. Bitte pywidevine und data/widevine.wvd prüfen.', 502);
+    }
+    const keys = parsed.keys
+      .map((entry) => ({ kid: String(entry.kid ?? '').toLowerCase(), key: String(entry.key ?? '').toLowerCase() }))
+      .filter(isRelevantKey);
+    if (keys.length === 0) {
+      throw new AppError('WIDEVINE_LICENSE_FAILED', 'Die Widevine-Lizenz enthielt keine nutzbaren Inhaltsschlüssel.', 502);
+    }
+    return keys;
+  }
+
+  /** Nur für Diagnose: Pfad der Gerätedatei ohne Schlüsselinhalt. */
+  describe(): { configured: boolean; device: string; python: string } {
+    return { configured: this.isConfigured(), device: this.devicePath, python: this.python };
+  }
+}
