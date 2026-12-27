@@ -68,6 +68,8 @@ function sanitizedSettings(config: Readonly<ReturnType<ConfigStore['get']>>): Re
     ffmpegPath: config.ffmpegPath,
     providerUrl: config.providerUrl,
     streamStartTimeoutSec: config.streamStartTimeoutSec,
+    upscaleTarget: config.upscaleTarget,
+    upscaleEncoder: config.upscaleEncoder,
     deviceId: config.deviceId,
   };
 }

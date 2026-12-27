@@ -149,6 +149,19 @@ npm run dev
 4. **EPG & XMLTV**: Fortschritt und Abdeckung prüfen; die XMLTV-URL in den Medienserver eintragen.
 5. **Medienserver**: HDHomeRun-Gerät mit der Geräteadresse hinzufügen und den XMLTV-Programmführer verknüpfen.
 
+### Upscaling mit Intel Arc / QSV
+
+Unter **Einstellungen → Bild & Guide** kann optional eine **Zielauflösung** (`1080p`, `1440p` oder `2160p`) und der **Encoder** gewählt werden:
+
+- **Intel Arc / Quick Sync (QSV)** – Standard für Intel Arc; skaliert per Lanczos und kodiert als HEVC (`hevc_qsv`). Benötigt `/dev/dri` im Container.
+- **VAAPI** – Alternative für Intel/AMD unter Linux (`hevc_vaapi`), ebenfalls mit `/dev/dri`.
+- **CPU (libx265)** – langsam, aber ohne GPU-Zugriff nutzbar.
+- **Aus** – Originalstreams werden nur remuxt (kein Qualitätsverlust, geringste CPU-Last).
+
+Upscaling erzeugt keine zusätzlichen Details, kann aber niedriger aufgelöste Streams (z. B. 720p) auf die Zielauflösung hochskalieren und als HEVC mit hoher Qualität neu kodieren. Bei aktivem FairPlay-HLS werden die Segmente zuerst entschlüsselt und danach skaliert/neu kodiert.
+
+**Unraid:** Im Container müssen `/dev/dri` gemappt und der Encoder aktiviert sein. Das Template setzt `--device=/dev/dri:/dev/dri` bereits. Falls QSV wegen Dateirechten nicht startet (`Permission denied` auf `/dev/dri/renderD128`), in den Container-Einstellungen unter **Extra Parameters** `--user=99:100` durch `--user=0:0` ersetzen oder die Render-Gruppe des Hosts ergänzen. Das Image enthält Jellyfin-FFmpeg 8.1 mit QSV/VAAPI und dem iHD-Treiber für Intel Arc.
+
 ### Zugangsdaten
 
 Die Zugangsdaten werden in `data/credentials.enc` verschlüsselt abgelegt. Der Schlüssel liegt standardmäßig in `data/master.key` oder kann über `TVPROXY_MASTER_KEY` vorgegeben werden. Wer die App auf einem Server betreibt, sollte die Zugangsdaten bevorzugt über `TVPROXY_ZATTOO_EMAIL` und `TVPROXY_ZATTOO_PASSWORD` setzen und die Dateirechte des Datenordners einschränken.
@@ -327,7 +340,7 @@ Dieses Projekt ist kein offizielles Zattoo-Produkt. Die Nutzung erfolgt auf eige
 
 ```bash
 npm run typecheck        # TypeScript-Prüfung
-npm test                 # 54 automatisierte Tests
+npm test                 # 56 automatisierte Tests
 npm run build            # Produktions-Build nach dist/
 npm run dev              # Entwicklungsserver mit Neuladen
 ```

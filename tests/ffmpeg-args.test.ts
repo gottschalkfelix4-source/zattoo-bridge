@@ -39,6 +39,44 @@ describe('buildFfmpegArgs', () => {
     expect(args).not.toContain('-cenc_decryption_keys');
   });
 
+  it('skaliert mit QSV auf 2160p und kodiert als HEVC, Audio bleibt Copy', () => {
+    const args = buildFfmpegArgs(
+      { url: 'https://cdn.example/master.m3u8', streamType: 'hls7', headers: {} },
+      { target: '2160p', encoder: 'qsv' },
+    );
+    expect(args).toContain('-init_hw_device');
+    expect(args[args.indexOf('-init_hw_device') + 1]).toBe('qsv=hw');
+    expect(args[args.indexOf('-vf') + 1]).toBe('scale=-2:2160:flags=lanczos,format=nv12');
+    expect(args[args.indexOf('-c:v') + 1]).toBe('hevc_qsv');
+    expect(args[args.indexOf('-c:a') + 1]).toBe('copy');
+    expect(args.join(' ')).not.toContain('-c copy');
+  });
+
+  it('nutzt VAAPI bzw. libx265 für Upscaling und lässt sich abschalten', () => {
+    const vaapi = buildFfmpegArgs(
+      { url: 'https://cdn.example/master.m3u8', streamType: 'hls7', headers: {} },
+      { target: '1440p', encoder: 'vaapi' },
+    );
+    expect(vaapi).toContain('-vaapi_device');
+    expect(vaapi[vaapi.indexOf('-vf') + 1]).toBe('scale=-2:1440:flags=lanczos,format=nv12,hwupload');
+    expect(vaapi[vaapi.indexOf('-c:v') + 1]).toBe('hevc_vaapi');
+
+    const software = buildFfmpegArgs(
+      { url: 'https://cdn.example/master.m3u8', streamType: 'hls7', headers: {} },
+      { target: '1080p', encoder: 'software' },
+    );
+    expect(software[software.indexOf('-c:v') + 1]).toBe('libx265');
+    expect(software[software.indexOf('-vf') + 1]).toBe('scale=-2:1080:flags=lanczos,format=yuv420p');
+
+    const off = buildFfmpegArgs(
+      { url: 'https://cdn.example/master.m3u8', streamType: 'hls7', headers: {} },
+      { target: 'off', encoder: 'qsv' },
+    );
+    expect(off).toContain('-c');
+    expect(off[off.indexOf('-c') + 1]).toBe('copy');
+    expect(off).not.toContain('-vf');
+  });
+
   it('setzt ohne Schlüssel keine Entschlüsselungsoption', () => {
     const args = buildFfmpegArgs({
       url: 'https://cdn.example/master.m3u8',
