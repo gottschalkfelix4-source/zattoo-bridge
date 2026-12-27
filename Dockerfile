@@ -15,6 +15,9 @@ ENV NODE_ENV=production \
     TVPROXY_PYTHON=python3 \
     PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
+LABEL org.opencontainers.image.source="https://github.com/gottschalkfelix4-source/zattoo-bridge" \
+      org.opencontainers.image.description="Zattoo HDHomeRun Bridge mit XMLTV-EPG, Widevine/FairPlay-DRM und Unraid-Template" \
+      org.opencontainers.image.licenses="MIT"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates tzdata python3 python3-pip \
     && pip3 install --no-cache-dir --break-system-packages pywidevine \

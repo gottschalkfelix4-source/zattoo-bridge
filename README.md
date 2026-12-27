@@ -95,10 +95,10 @@ docker compose logs -f
 
 Die Oberfläche läuft anschließend unter `http://localhost:8300`. Die Daten liegen im lokalen Ordner `./data` (Konfiguration, verschlüsselte Zugangsdaten, Sender- und EPG-Cache).
 
-Fertige Images werden per GitHub Actions nach `ghcr.io/gottschalkfelix4-source/zattoo-bridge:latest` veröffentlicht (linux/amd64 und linux/arm64):
+Fertige Images werden per GitHub Actions nach `ghcr.io/gottschalkfelix4-source/zattoo-hdhomerun-bridge:latest` veröffentlicht (linux/amd64 und linux/arm64):
 
 ```bash
-docker run -d --name zattoo-bridge --restart unless-stopped -p 8300:8300 -v ./data:/app/data -e TZ=Europe/Berlin ghcr.io/gottschalkfelix4-source/zattoo-bridge:latest
+docker run -d --name zattoo-hdhomerun-bridge --restart unless-stopped -p 8300:8300 -v ./data:/app/data -e TZ=Europe/Berlin ghcr.io/gottschalkfelix4-source/zattoo-hdhomerun-bridge:latest
 ```
 
 Für DRM-Sender in HD (Widevine bzw. 1080p-FairPlay-HLS) muss die Widevine-L3-CDM-Datei als `widevine.wvd` im Datenordner liegen (im Container `/app/data/widevine.wvd`). Der Pfad lässt sich über `TVPROXY_WIDEVINE_DEVICE` ändern.
@@ -111,7 +111,7 @@ Das Dockerman-Template liegt unter [`unraid/zattoo-bridge.xml`](unraid/zattoo-br
 https://raw.githubusercontent.com/gottschalkfelix4-source/zattoo-bridge/main/unraid/zattoo-bridge.xml
 ```
 
-hinzugefügt werden. App-Daten liegen standardmäßig unter `/mnt/user/appdata/zattoo-bridge`; `widevine.wvd` dort ablegen. Der Container läuft als `99:100` (Unraid `nobody:users`), der Port ist standardmäßig `8300`.
+hinzugefügt werden. App-Daten liegen standardmäßig unter `/mnt/user/appdata/zattoo-hdhomerun-bridge`; `widevine.wvd` dort ablegen. Der Container läuft als `99:100` (Unraid `nobody:users`), der Port ist standardmäßig `8300`.
 
 > **Wichtig bei Docker:** Öffne die Oberfläche für die Einrichtung über die LAN-IP des Hosts (z. B. `http://192.168.1.20:8300`) oder setze in den Einstellungen die **Öffentliche Basis-URL**, damit Lineup und XMLTV die für den Medienserver erreichbare Adresse enthalten. Im Container wird die automatische LAN-IP-Erkennung bewusst nicht verwendet.
 
