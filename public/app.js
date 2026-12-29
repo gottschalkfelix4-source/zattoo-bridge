@@ -99,6 +99,7 @@
     channelsLoading: false,
     channelsError: null,
     channelsBusy: false,
+    lastProvider: null,
     lastChannelListKey: null,
     page: 'overview',
     pageReady: null,
@@ -109,6 +110,10 @@
     settings: { dirty: false, saving: false, savedAt: 0, accountBusy: false, emailDirty: false },
     epgLocalBusy: false,
   };
+
+  function providerName() {
+    return state.status?.app?.source === 'magenta' ? 'MagentaTV' : 'Zattoo';
+  }
 
   /* ---------- Hilfsfunktionen ---------- */
 
@@ -195,7 +200,7 @@
   }
 
   function connectionLabel(connection, demo) {
-    if (connection.state === 'connected') return demo ? 'DEMO-MODUS' : 'ZATTOO VERBUNDEN';
+    if (connection.state === 'connected') return demo ? 'DEMO-MODUS' : `${providerName().toUpperCase()} VERBUNDEN`;
     if (connection.state === 'connecting') return 'VERBINDE …';
     if (connection.state === 'error') return 'NICHT VERBUNDEN';
     return 'NICHT KONFIGURIERT';
@@ -359,7 +364,7 @@
     if (!root) return;
     const status = state.status;
     if (!status) {
-      setHtmlCached(root, `<div class="status-card is-connecting"><div class="status-card-top"><span class="status-dot is-connecting"></span>Verbinde …</div><strong>Zattoo Bridge</strong><p>Status wird geladen.</p></div>`, 'loading');
+      setHtmlCached(root, `<div class="status-card is-connecting"><div class="status-card-top"><span class="status-dot is-connecting"></span>Verbinde …</div><strong>${providerName()} Bridge</strong><p>Status wird geladen.</p></div>`, 'loading');
       return;
     }
     const connection = status.connection;
@@ -371,23 +376,23 @@
     let linkLabel = '';
     if (connection.state === 'connected') {
       label = demo ? 'Demo aktiv' : 'Verbunden';
-      title = connection.accountLabel || (demo ? 'Demo-Konto' : 'Zattoo');
+      title = connection.accountLabel || (demo ? 'Demo-Konto' : providerName());
       text = demo
         ? 'Synthetische Sender und EPG-Daten zum Ausprobieren.'
-        : `${connection.country ? `Region ${connection.country}` : 'Zattoo'} · ${status.channels.enabled} Sender aktiv`;
+        : `${connection.country ? `Region ${connection.country}` : providerName()} · ${status.channels.enabled} Sender aktiv`;
       linkLabel = 'Kontodetails ansehen';
     } else if (connection.state === 'connecting') {
       label = 'Anmeldung läuft';
-      title = 'Zattoo';
+      title = providerName();
       text = 'Die Sitzung wird aufgebaut. Das dauert meist nur wenige Sekunden.';
     } else if (connection.state === 'error') {
       label = 'Nicht verbunden';
       title = 'Verbindung prüfen';
-      text = connection.message || 'Die Anmeldung bei Zattoo ist fehlgeschlagen.';
+      text = connection.message || `Die Anmeldung bei ${providerName()} ist fehlgeschlagen.`;
       linkLabel = 'Einstellungen öffnen';
     } else {
       label = 'Einrichtung offen';
-      title = 'Zattoo verbinden';
+      title = `${providerName()} verbinden`;
       text = 'Hinterlege deine Zugangsdaten, um Sender und EPG zu laden.';
       linkLabel = 'Jetzt einrichten';
     }
@@ -407,7 +412,16 @@
     const eyebrowEl = document.getElementById('page-eyebrow');
     if (titleEl) titleEl.textContent = pageDef.title;
     if (eyebrowEl) eyebrowEl.textContent = pageDef.eyebrow;
-    document.title = `${pageDef.title} · Zattoo Bridge`;
+    const provider = providerName();
+    document.title = `${pageDef.title} · ${provider} Bridge`;
+    const brandTitle = document.getElementById('brand-title');
+    if (brandTitle) brandTitle.textContent = `${provider} Bridge`;
+    const sidebarNote = document.getElementById('sidebar-note');
+    if (sidebarNote) sidebarNote.textContent = `Inoffizielles Projekt. Nicht mit ${provider} oder SiliconDust verbunden.`;
+    const footerProvider = document.getElementById('footer-provider');
+    if (footerProvider) footerProvider.textContent = `${provider} Bridge · lokale Brücke zwischen ${provider} und deinem Medienserver`;
+    const footerDrm = document.getElementById('footer-drm');
+    if (footerDrm) footerDrm.textContent = `Nur für das eigene, gültige ${provider}-Abo · DRM-geschützte Sender werden in HD per Widevine/FairPlay entschlüsselt`;
 
     const status = state.status;
     const actions = document.getElementById('topbar-actions');
@@ -442,9 +456,18 @@
     updateShell();
     try {
       const [status, logs] = await Promise.all([api('/api/status'), api('/api/logs?limit=80')]);
+      const providerChanged = Boolean(status?.app?.source && status.app.source !== state.lastProvider);
       state.status = status;
       state.logs = Array.isArray(logs.items) ? logs.items : [];
       state.statusError = null;
+      if (providerChanged) {
+        state.lastProvider = status.app.source;
+        if (state.pageReady) {
+          state.refreshing = false;
+          handleRoute();
+          return;
+        }
+      }
       if (state.page === 'channels') {
         const changed = state.lastChannelsFetchedAt !== status.channels.lastFetchedAt;
         const emptyButAvailable = state.channels.length === 0 && status.channels.enabled > 0;
@@ -574,7 +597,7 @@
           <section class="panel">
             <div class="panel-head"><div><p class="eyebrow">XMLTV</p><h2>Programmführer für Medienserver</h2></div></div>
             <div id="epg-links" class="url-list"></div>
-            <p class="hint">Die XMLTV-Datei enthält nur die aktivierten Sender. Die Channel-IDs entsprechen den Zattoo-Kennungen und werden auch in der M3U-Playlist verwendet.</p>
+            <p class="hint">Die XMLTV-Datei enthält nur die aktivierten Sender. Die Channel-IDs entsprechen den ${providerName()}-Kennungen und werden auch in der M3U-Playlist verwendet.</p>
           </section>
         </div>
         <section class="panel">
@@ -586,7 +609,7 @@
           <div class="info-tiles">
             <article class="info-tile"><div class="info-tile-icon">${svg('clock')}</div><h3>Automatisch in 5-Stunden-Fenstern</h3><p>Der Guide wird regelmäßig im Hintergrund geladen. Fehlgeschlagene Zeitfenster lassen vorhandene Daten unangetastet.</p></article>
             <article class="info-tile"><div class="info-tile-icon">${svg('calendar')}</div><h3>XMLTV mit korrekter Zeitzone</h3><p>Alle Zeiten werden mit dem zur gewählten Zeitzone passenden Sommer- oder Winterzeit-Offset geschrieben.</p></article>
-            <article class="info-tile"><div class="info-tile-icon">${svg('link')}</div><h3>Passende IDs für die Zuordnung</h3><p>Jeder Sender nutzt seine stabile Zattoo-ID. Damit lassen sich Guide und Lineup in Jellyfin, Plex oder Emby sauber zuordnen.</p></article>
+            <article class="info-tile"><div class="info-tile-icon">${svg('link')}</div><h3>Passende IDs für die Zuordnung</h3><p>Jeder Sender nutzt seine stabile ${providerName()}-ID. Damit lassen sich Guide und Lineup in Jellyfin, Plex oder Emby sauber zuordnen.</p></article>
           </div>
         </section>
       </section>`;
@@ -634,7 +657,7 @@
             <form id="hdhr-name-form" class="form-inline" novalidate>
               <div class="form-row">
                 <label for="hdhr-name-input">Anzeigename im Medienserver</label>
-                <input class="input" id="hdhr-name-input" type="text" maxlength="60" autocomplete="off" placeholder="Zattoo HDHomeRun" required>
+                <input class="input" id="hdhr-name-input" type="text" maxlength="60" autocomplete="off" placeholder="${providerName()} HDHomeRun" required>
                 <p class="field-hint" id="hdhr-name-hint">Erscheint bei der Gerätesuche und in den Tuner-Informationen.</p>
               </div>
               <button class="btn btn-soft" type="submit" id="hdhr-name-save">${svg('check')} Speichern</button>
@@ -671,10 +694,10 @@
         <div class="content-grid settings-top-grid">
           <section class="panel" id="account-panel">
             <div class="panel-head">
-              <div><p class="eyebrow">Zugang</p><h2>Zattoo-Konto</h2></div>
+              <div><p class="eyebrow">Zugang</p><h2>${providerName()}-Konto</h2></div>
               <span id="account-pill" class="status-pill"></span>
             </div>
-            <div id="account-demo-note" class="settings-demo-note" hidden>${svg('info')} Im Demo-Modus werden keine Zugangsdaten benötigt. Beende die App ohne <strong>TVPROXY_SOURCE=demo</strong>, um dein echtes Zattoo-Konto zu verbinden.</div>
+            <div id="account-demo-note" class="settings-demo-note" hidden>${svg('info')} Im Demo-Modus werden keine Zugangsdaten benötigt. Beende die App ohne <strong>TVPROXY_SOURCE=demo</strong>, um dein echtes ${providerName()}-Konto zu verbinden.</div>
             <div id="account-env-note" class="notice is-info" hidden></div>
             <div id="account-form-block">
               <div id="account-state" class="account-state"></div>
@@ -697,8 +720,8 @@
             <ul class="check-list">
               <li>${svg('check')}<span>Zugangsdaten werden lokal mit AES-256-GCM verschlüsselt gespeichert. Der Schlüssel liegt in <strong>data/master.key</strong> oder kommt aus <strong>TVPROXY_MASTER_KEY</strong>.</span></li>
               <li>${svg('check')}<span>Passwort, Cookies und signierte Stream-URLs werden nie an den Browser oder an Medienserver weitergegeben.</span></li>
-              <li>${svg('check')}<span>DRM-geschützte Sender werden in HD über Widevine entschlüsselt; begrenzt Zattoo Widevine auf 720p, wird der 1080p-FairPlay-HLS-Stream (cbcs) mit denselben Widevine-Inhaltsschlüsseln über einen lokalen Playlist-Proxy entschlüsselt (lokales L3-CDM, <strong>data/widevine.wvd</strong> und <strong>pywidevine</strong>). Ohne CDM wird der klare HLS-/DASH-Stream durchgereicht.</span></li>
-              <li>${svg('check')}<span>Die App ist ein lokales, inoffizielles Projekt und nutzt die Zattoo-Web-API in der eigenen Verantwortung.</span></li>
+              <li>${svg('check')}<span>DRM-geschützte Sender werden in HD über Widevine entschlüsselt; begrenzt ${providerName()} Widevine auf 720p, wird der 1080p-FairPlay-HLS-Stream (cbcs) mit denselben Widevine-Inhaltsschlüsseln über einen lokalen Playlist-Proxy entschlüsselt (lokales L3-CDM, <strong>data/widevine.wvd</strong> und <strong>pywidevine</strong>). Ohne CDM wird der klare HLS-/DASH-Stream durchgereicht.</span></li>
+              <li>${svg('check')}<span>Die App ist ein lokales, inoffizielles Projekt und nutzt die ${providerName()}-Web-API in der eigenen Verantwortung.</span></li>
             </ul>
           </section>
         </div>
@@ -711,7 +734,7 @@
               <div class="quality-options" style="margin-top:9px">
                 <label class="quality-option"><input type="radio" name="qualityPreference" value="hd"><span><strong>HD bevorzugen</strong><span>Nutzt den besten HD-Stream. DRM-geschützte Sender werden per Widevine bzw. bei Widevine-DRM-Limit per 1080p-FairPlay-HLS entschlüsselt; ohne CDM oder DRM-Stream wird der klare Stream bzw. SD als Fallback genutzt.</span></span></label>
                 <label class="quality-option"><input type="radio" name="qualityPreference" value="sd"><span><strong>SD bevorzugen</strong><span>Spart Bandbreite. HD wird nur genutzt, wenn kein SD-Stream verfügbar ist.</span></span></label>
-                <label class="quality-option"><input type="radio" name="qualityPreference" value="best"><span><strong>Beste verfügbare Qualität</strong><span>Wählt die höchste Qualität – auch UHD, sofern Zattoo einen klaren Stream-Typ dafür anbietet.</span></span></label>
+                <label class="quality-option"><input type="radio" name="qualityPreference" value="best"><span><strong>Beste verfügbare Qualität</strong><span>Wählt die höchste Qualität – auch UHD, sofern ${providerName()} einen klaren Stream-Typ dafür anbietet.</span></span></label>
               </div>
               <div class="section-caption">Programmführer</div>
               <div class="form-grid">
@@ -734,7 +757,7 @@
             <div class="panel-head"><div><p class="eyebrow">Erweitert</p><h2>FFmpeg, Provider &amp; Adressen</h2></div></div>
             <div class="form-grid-3">
               <div class="form-row"><label for="setting-ffmpeg">FFmpeg-Pfad</label><input class="input" id="setting-ffmpeg" name="ffmpegPath" type="text" autocomplete="off" spellcheck="false" required><p class="field-hint" id="ffmpeg-status">FFmpeg-Status wird geprüft …</p></div>
-              <div class="form-row"><label for="setting-provider">Zattoo-Provider-URL</label><input class="input" id="setting-provider" name="providerUrl" type="url" autocomplete="off" spellcheck="false" required><p class="field-hint">Standard: <strong>https://zattoo.com</strong>. Nur für Whitelabel-Anbieter ändern.</p></div>
+              <div class="form-row"><label for="setting-provider">${providerName()}-Provider-URL</label><input class="input" id="setting-provider" name="providerUrl" type="url" autocomplete="off" spellcheck="false" required><p class="field-hint">Standard: <strong>https://zattoo.com</strong>. Nur für Whitelabel-Anbieter ändern.</p></div>
               <div class="form-row"><label for="setting-public-url">Öffentliche Basis-URL (optional)</label><input class="input" id="setting-public-url" name="publicUrl" type="url" autocomplete="off" spellcheck="false" placeholder="z. B. http://192.168.1.20:8300"><p class="field-hint">Für Reverse-Proxy oder feste Adressen in Lineup und EPG. Leer = automatisch aus der Anfrage.</p></div>
             </div>
           </section>
@@ -978,7 +1001,7 @@
     const hero = document.getElementById('ov-hero');
     if (!hero) return;
     if (!status) {
-      setHtmlCached(hero, `<section class="hero-card"><div class="hero-copy"><span class="hero-kicker">${svg('signal')} Verbinde …</span><h2>Zattoo Bridge wird vorbereitet.</h2><p>Status, Sender und EPG werden geladen. Das dauert einen kurzen Moment.</p></div></section>`);
+      setHtmlCached(hero, `<section class="hero-card"><div class="hero-copy"><span class="hero-kicker">${svg('signal')} Verbinde …</span><h2>${providerName()} Bridge wird vorbereitet.</h2><p>Status, Sender und EPG werden geladen. Das dauert einen kurzen Moment.</p></div></section>`);
       setHtmlCached(document.getElementById('ov-stats'), '', '');
       setHtmlCached(document.getElementById('ov-now'), loadingBlock(), 'loading');
       setHtmlCached(document.getElementById('ov-tuners'), loadingBlock(), 'loading');
@@ -996,7 +1019,7 @@
     if (connected) {
       const kickerClass = demo ? 'is-warning' : '';
       const kicker = demo ? 'Demo-Modus aktiv' : 'Bereit für deinen Medienserver';
-      const title = demo ? 'Demo-Lineup. <span class="accent-text">Als HDHomeRun-Tuner.</span>' : 'Dein Zattoo-Abo. <span class="accent-text">Als HDHomeRun-Tuner.</span>';
+      const title = demo ? 'Demo-Lineup. <span class="accent-text">Als HDHomeRun-Tuner.</span>' : `Dein ${providerName()}-Abo. <span class="accent-text">Als HDHomeRun-Tuner.</span>`;
       let text;
       if (demo) {
         text = channels.enabled > 0
@@ -1005,7 +1028,7 @@
       } else if (channels.enabled > 0) {
         text = `${channels.hdEnabled} Sender in HD, ${channels.enabled} insgesamt aktiv${epg.programCount > 0 ? ` und ${formatNumber(epg.programCount)} Sendungen im EPG` : ''}. Füge die HDHomeRun-Adresse in Jellyfin, Plex oder Emby hinzu und nutze XMLTV für den Programmführer.`;
       } else {
-        text = 'Die Verbindung zu Zattoo steht. Aktualisiere die Senderliste, um dein Lineup zusammenzustellen.';
+        text = `Die Verbindung zu ${providerName()} steht. Aktualisiere die Senderliste, um dein Lineup zusammenzustellen.`;
       }
       const epgBusy = epg.refreshing || state.epgLocalBusy;
       setHtmlCached(hero, `<section class="hero-card">
@@ -1027,19 +1050,19 @@
       const isConnecting = connection.state === 'connecting';
       const kickerClass = isError ? 'is-error' : isConnecting ? 'is-warning' : '';
       const kicker = isError ? 'Verbindung benötigt Aufmerksamkeit' : isConnecting ? 'Anmeldung läuft' : 'Einrichtung';
-      const title = isError ? 'Zattoo-Verbindung prüfen.' : isConnecting ? 'Anmeldung bei Zattoo läuft.' : 'Dein Zattoo-Abo. <span class="accent-text">Als HDHomeRun-Tuner.</span>';
+      const title = isError ? `${providerName()}-Verbindung prüfen.` : isConnecting ? `Anmeldung bei ${providerName()} läuft.` : `Dein ${providerName()}-Abo. <span class="accent-text">Als HDHomeRun-Tuner.</span>`;
       const text = isError
         ? connection.message || 'Die Anmeldung ist fehlgeschlagen. Bitte Zugangsdaten und Verbindung prüfen.'
         : isConnecting
-          ? 'Die Zattoo-Sitzung wird aufgebaut. Sender und EPG erscheinen automatisch, sobald die Anmeldung abgeschlossen ist.'
-          : 'Melde dich mit deinem Zattoo-Konto an. Danach stehen deine freien HD-Sender, der EPG als XMLTV und ein konfigurierbarer HDHomeRun-Empfänger bereit.';
+          ? `Die ${providerName()}-Sitzung wird aufgebaut. Sender und EPG erscheinen automatisch, sobald die Anmeldung abgeschlossen ist.`
+          : `Melde dich mit deinem ${providerName()}-Konto an. Danach stehen deine Sender, der EPG als XMLTV und ein konfigurierbarer HDHomeRun-Empfänger bereit.`;
       setHtmlCached(hero, `<section class="hero-card">
         <div class="hero-copy">
           <span class="hero-kicker ${kickerClass}">${svg(isError ? 'alert' : 'shield')} ${escapeHtml(kicker)}</span>
           <h2>${title}</h2>
           <p>${escapeHtml(text)}</p>
           <div class="hero-actions">
-            <a class="btn btn-primary" href="#/settings">${svg('settings')} ${isError ? 'Zugangsdaten prüfen' : 'Zattoo verbinden'}</a>
+            <a class="btn btn-primary" href="#/settings">${svg('settings')} ${isError ? 'Zugangsdaten prüfen' : `${providerName()} verbinden`}</a>
             ${isError ? `<button class="btn btn-ghost" type="button" data-action="connection-test">${svg('refresh')} Erneut versuchen</button>` : ''}
           </div>
         </div>
@@ -1061,7 +1084,7 @@
       statCard({ iconName: 'channels', label: 'Aktive Sender', value: formatNumber(channels.enabled), meta: `<strong>${channels.hdEnabled} HD</strong>${channels.sdFallbackEnabled > 0 ? ` · ${channels.sdFallbackEnabled} SD-Fallback` : ''}${channels.drmPassthrough > 0 ? ` · ${channels.drmPassthrough} DRM durchgereicht` : ''}${channels.drm > 0 ? ` · ${channels.drm} nur DRM` : ''}` }),
       statCard({ tone: 'is-blue', iconName: 'calendar', label: 'Sendungen im EPG', value: formatNumber(epg.programCount), meta: epgMetaText }),
       statCard({ tone: 'is-amber', iconName: 'hdhr', label: 'Tuner', value: `${status.tuners.active} / ${status.tuners.total}`, meta: tunerMeta, extra: `<div class="tuner-mini" aria-hidden="true">${miniBars}</div>` }),
-      statCard({ tone: 'is-violet', iconName: 'shield', label: 'Verbindung', value: connected ? (demo ? 'Demo' : 'Online') : connection.state === 'error' ? 'Offline' : connection.state === 'connecting' ? 'Startet' : 'Offen', meta: connected ? escapeHtml(connection.accountLabel || (demo ? 'Testkonto' : 'Zattoo')) : escapeHtml(connection.message || 'Nicht konfiguriert') }),
+      statCard({ tone: 'is-violet', iconName: 'shield', label: 'Verbindung', value: connected ? (demo ? 'Demo' : 'Online') : connection.state === 'error' ? 'Offline' : connection.state === 'connecting' ? 'Startet' : 'Offen', meta: connected ? escapeHtml(connection.accountLabel || (demo ? 'Testkonto' : providerName())) : escapeHtml(connection.message || 'Nicht konfiguriert') }),
     ].join(''));
 
     setHtmlCached(document.getElementById('ov-now'), status.nowPlaying.length > 0
@@ -1208,9 +1231,9 @@
       if (countEl) countEl.textContent = connected ? 'Noch keine Sender geladen' : 'Nicht verbunden';
       if (rightEl) rightEl.textContent = '';
       if (!connected) {
-        list.innerHTML = emptyBlock({ icon: 'shield', title: 'Zuerst Zattoo verbinden', text: 'Ohne Verbindung zu deinem Zattoo-Konto kann die Senderliste nicht geladen werden.', action: `<a class="btn btn-sm btn-primary" href="#/settings">${svg('settings')} Zattoo verbinden</a>` });
+        list.innerHTML = emptyBlock({ icon: 'shield', title: `Zuerst ${providerName()} verbinden`, text: `Ohne Verbindung zu deinem ${providerName()}-Konto kann die Senderliste nicht geladen werden.`, action: `<a class="btn btn-sm btn-primary" href="#/settings">${svg('settings')} Zattoo verbinden</a>` });
       } else if (connected && !stats?.lastFetchedAt) {
-        list.innerHTML = loadingBlock('Senderliste wird von Zattoo geladen. Das kann einen Moment dauern …');
+        list.innerHTML = loadingBlock(`Senderliste wird von ${providerName()} geladen. Das kann einen Moment dauern …`);
       } else {
         list.innerHTML = emptyBlock({ icon: 'channels', title: 'Keine nutzbaren Sender gefunden', text: 'Für dein Abo sind derzeit keine freien, unterstützten Sender verfügbar. Prüfe den Abo-Status oder aktualisiere die Liste.', action: `<button class="btn btn-sm btn-soft" type="button" data-action="channels-refresh">${svg('refresh')} Liste aktualisieren</button>` });
       }
@@ -1304,7 +1327,7 @@
 
     let html;
     if (!connected) {
-      html = emptyBlock({ icon: 'shield', title: 'Zattoo ist nicht verbunden', text: 'Sobald die Anmeldung abgeschlossen ist, wird der Programmführer automatisch im Hintergrund geladen.', action: `<a class="btn btn-sm btn-primary" href="#/settings">${svg('settings')} Zattoo verbinden</a>` });
+      html = emptyBlock({ icon: 'shield', title: `${providerName()} ist nicht verbunden`, text: 'Sobald die Anmeldung abgeschlossen ist, wird der Programmführer automatisch im Hintergrund geladen.', action: `<a class="btn btn-sm btn-primary" href="#/settings">${svg('settings')} Zattoo verbinden</a>` });
     } else if (enabled === 0) {
       html = emptyBlock({ icon: 'channels', title: 'Noch keine Sender aktiviert', text: 'Aktiviere mindestens einen Sender. Der EPG wird nur für nutzbare, aktivierte Sender in die XMLTV-Datei übernommen.', action: `<a class="btn btn-sm btn-primary" href="#/channels">${svg('channels')} Sender auswählen</a>` });
     } else {
@@ -1484,7 +1507,7 @@
     if (credentials.source === 'environment') {
       if (envNote) {
         envNote.hidden = false;
-        setHtmlCached(envNote, `${svg('info')}<span>Die Zugangsdaten für <strong>${escapeHtml(credentials.email || '')}</strong> kommen aus Umgebungsvariablen. Sie können in der Oberfläche nicht geändert oder gelöscht werden. Entferne <strong>TVPROXY_ZATTOO_EMAIL</strong> und <strong>TVPROXY_ZATTOO_PASSWORD</strong>, um die Anmeldung hier zu verwalten.</span>`, credentials.email || '');
+        setHtmlCached(envNote, `${svg('info')}<span>Die Zugangsdaten für <strong>${escapeHtml(credentials.email || '')}</strong> kommen aus Umgebungsvariablen. Sie können in der Oberfläche nicht geändert oder gelöscht werden. Entferne <strong>${providerName() === 'MagentaTV' ? 'TVPROXY_MAGENTA_EMAIL' : 'TVPROXY_ZATTOO_EMAIL'}</strong> und <strong>${providerName() === 'MagentaTV' ? 'TVPROXY_MAGENTA_PASSWORD' : 'TVPROXY_ZATTOO_PASSWORD'}</strong>, um die Anmeldung hier zu verwalten.</span>`, credentials.email || '');
       }
       formBlock.hidden = true;
       return;
@@ -1498,17 +1521,17 @@
     let stateMarkup = '';
     if (connection.state === 'connected') {
       stateClass = 'is-connected';
-      stateMarkup = `<span class="status-dot is-connected"></span><div><strong>Verbunden als ${escapeHtml(connection.accountLabel || credentials.email || 'Zattoo-Konto')}</strong><p>Die Sitzung ist aktiv${connection.country ? ` · Region ${escapeHtml(connection.country)}` : ''}.</p></div>`;
+      stateMarkup = `<span class="status-dot is-connected"></span><div><strong>Verbunden als ${escapeHtml(connection.accountLabel || credentials.email || `${providerName()}-Konto`)}</strong><p>Die Sitzung ist aktiv${connection.country ? ` · Region ${escapeHtml(connection.country)}` : ''}.</p></div>`;
     } else if (connection.state === 'connecting') {
       stateClass = 'is-warning';
-      stateMarkup = `<span class="spinner"></span><div><strong>Anmeldung läuft …</strong><p>Die Zattoo-Sitzung wird aufgebaut.</p></div>`;
+      stateMarkup = `<span class="spinner"></span><div><strong>Anmeldung läuft …</strong><p>Die ${providerName()}-Sitzung wird aufgebaut.</p></div>`;
     } else if (connection.state === 'error') {
       stateClass = 'is-error';
       stateMarkup = `<span class="status-dot is-error"></span><div><strong>Verbindung fehlgeschlagen</strong><p>${escapeHtml(connection.message || 'Bitte Zugangsdaten prüfen und erneut versuchen.')}</p></div>`;
     } else if (credentials.configured) {
       stateMarkup = `<span class="status-dot is-unconfigured"></span><div><strong>Zugangsdaten gespeichert</strong><p>Die Verbindung wurde noch nicht hergestellt.</p></div>`;
     } else {
-      stateMarkup = `<span class="status-dot"></span><div><strong>Noch keine Zugangsdaten gespeichert</strong><p>Melde dich mit deinem Zattoo-Konto an, um Sender und EPG zu laden.</p></div>`;
+      stateMarkup = `<span class="status-dot"></span><div><strong>Noch keine Zugangsdaten gespeichert</strong><p>Melde dich mit deinem ${providerName()}-Konto an, um Sender und EPG zu laden.</p></div>`;
     }
     accountState.className = `account-state ${stateClass}`;
     setHtmlCached(accountState, stateMarkup);
@@ -1638,7 +1661,7 @@
       return;
     }
     if (!password) {
-      hint.textContent = 'Bitte das Zattoo-Passwort eingeben.';
+      hint.textContent = `Bitte das ${providerName()}-Passwort eingeben.`;
       hint.classList.add('is-error');
       passwordInput.focus();
       return;
@@ -1657,7 +1680,7 @@
       }
       passwordInput.value = '';
       state.settings.emailDirty = false;
-      toast('Mit Zattoo verbunden. Sender und EPG werden geladen.', 'success');
+      toast(`Mit ${providerName()} verbunden. Sender und EPG werden geladen.`, 'success');
       await refreshData();
       await loadChannels(false);
     } catch (error) {
@@ -1676,7 +1699,7 @@
     try {
       const result = await api('/api/connection/test', { method: 'POST' });
       if (state.status) state.status.connection = result.connection;
-      toast('Verbindung zu Zattoo erfolgreich.', 'success');
+      toast(`Verbindung zu ${providerName()} erfolgreich.`, 'success');
       await refreshData();
     } catch (error) {
       toast(error.message, 'error');
@@ -1852,7 +1875,7 @@
     const status = state.status;
     if (!status) return;
     if (status.connection.state !== 'connected') {
-      toast('Zuerst muss Zattoo verbunden sein.', 'warning');
+      toast(`Zuerst muss ${providerName()} verbunden sein.`, 'warning');
       return;
     }
     if (status.channels.enabled === 0) {

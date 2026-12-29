@@ -35,6 +35,10 @@ const CredentialsSchema = z.object({
 
 type AsyncHandler = (req: Request, res: Response, next: NextFunction) => Promise<unknown>;
 
+function providerLabel(kind: 'zattoo' | 'magenta' | 'demo'): string {
+  return kind === 'magenta' ? 'MagentaTV' : kind === 'demo' ? 'Demo' : 'Zattoo';
+}
+
 function wrap(handler: AsyncHandler) {
   return (req: Request, res: Response, next: NextFunction): void => {
     void Promise.resolve(handler(req, res, next)).catch(next);
@@ -135,7 +139,7 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
 
   app.post('/api/channels/refresh', wrap(async (_req, res) => {
     if (adapter.getStatus().state !== 'connected') {
-      throw new AppError('NOT_CONNECTED', 'Zattoo ist nicht verbunden. Bitte zuerst Zugangsdaten speichern bzw. Verbindung testen.', 409);
+      throw new AppError('NOT_CONNECTED', `${providerLabel(sourceKind)} ist nicht verbunden. Bitte zuerst Zugangsdaten speichern bzw. Verbindung testen.`, 409);
     }
     await channels.refresh();
     runtime.kickSync();
@@ -144,7 +148,7 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
 
   app.post('/api/epg/refresh', wrap(async (_req, res) => {
     if (adapter.getStatus().state !== 'connected') {
-      throw new AppError('NOT_CONNECTED', 'Zattoo ist nicht verbunden. Bitte zuerst Zugangsdaten speichern bzw. Verbindung testen.', 409);
+      throw new AppError('NOT_CONNECTED', `${providerLabel(sourceKind)} ist nicht verbunden. Bitte zuerst Zugangsdaten speichern bzw. Verbindung testen.`, 409);
     }
     if (channels.getEnabledChannels().length === 0) {
       throw new AppError('NO_CHANNELS', 'Es sind keine Sender aktiviert. Bitte zuerst Sender auswählen.', 409);
@@ -227,7 +231,7 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
     }
     const info = await credentials.info();
     if (!info.configured) {
-      throw new AppError('NO_CREDENTIALS', 'Es sind keine Zattoo-Zugangsdaten gespeichert.', 400);
+      throw new AppError('NO_CREDENTIALS', `Es sind keine ${providerLabel(sourceKind)}-Zugangsdaten gespeichert.`, 400);
     }
     await adapter.connect();
     runtime.kickSync();
