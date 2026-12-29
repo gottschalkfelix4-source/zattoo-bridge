@@ -99,6 +99,7 @@ export class WidevineService {
       device: this.devicePath,
       licenseUrl,
       pssh,
+      headers: stream.headers,
       userAgent,
       referer,
       origin: referer ? new URL(referer).origin : undefined,

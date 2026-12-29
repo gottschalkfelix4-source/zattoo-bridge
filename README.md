@@ -131,6 +131,15 @@ environment:
 
 Für den Demo-Modus in Docker: `TVPROXY_SOURCE=demo` setzen.
 
+## MagentaTV als Quelle
+
+Neben Zattoo kann die Bridge auch MagentaTV (klassische OTT-API) als Quelle nutzen. Dafür `TVPROXY_SOURCE=magenta` setzen und die MagentaTV-Zugangsdaten entweder über die Oberfläche (Einstellungen → Konto) oder über `TVPROXY_MAGENTA_EMAIL` / `TVPROXY_MAGENTA_PASSWORD` hinterlegen. Die Zugangsdaten werden getrennt von Zattoo in `credentials-magenta.enc` gespeichert.
+
+- Login über Telekom-IDM-OAuth (E-Mail/Passwort); Konten mit 2FA/Captcha werden ggf. nicht unterstützt.
+- Senderliste, Streams (DASH) und EPG über die MagentaTV-EPG-API; die Streams sind Widevine-geschützt und werden mit `widevine.wvd` / `pywidevine` entschlüsselt.
+- Für MagentaTV 2.0 kann der Login-Flow abweichen und muss ggf. separat getestet werden.
+- Zattoo bleibt die Standardquelle; für MagentaTV den Container/Prozess mit `TVPROXY_SOURCE=magenta` starten.
+
 ## Manuell starten
 
 ```bash

@@ -23,7 +23,7 @@ export interface ApiRouteDeps {
   ffmpeg: FfmpegRunner;
   runtime: Runtime;
   logger: Logger;
-  sourceKind: 'zattoo' | 'demo';
+  sourceKind: 'zattoo' | 'magenta' | 'demo';
 }
 
 const ChannelToggleSchema = z.object({ enabled: z.boolean() }).strict();
@@ -199,7 +199,7 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
   }));
 
   app.post('/api/credentials', wrap(async (req, res) => {
-    if (sourceKind !== 'zattoo') {
+    if (sourceKind === 'demo') {
       throw new AppError('DEMO_MODE', 'Im Demo-Modus werden keine Zugangsdaten benötigt.', 400);
     }
     const body = validate(CredentialsSchema, req.body);
@@ -235,7 +235,7 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
   }));
 
   app.delete('/api/credentials', wrap(async (_req, res) => {
-    if (sourceKind !== 'zattoo') {
+    if (sourceKind === 'demo') {
       throw new AppError('DEMO_MODE', 'Im Demo-Modus gibt es keine Zugangsdaten.', 400);
     }
     try {

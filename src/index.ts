@@ -21,7 +21,7 @@ async function main(): Promise<void> {
   const host = env.HOST?.trim() || '0.0.0.0';
   const dataDir = path.resolve(env.TVPROXY_DATA_DIR?.trim() || path.join(process.cwd(), 'data'));
   const requestedSource = env.TVPROXY_SOURCE?.trim().toLowerCase();
-  const source: SourceKind = requestedSource === 'demo' ? 'demo' : 'zattoo';
+  const source: SourceKind = requestedSource === 'demo' ? 'demo' : requestedSource === 'magenta' ? 'magenta' : 'zattoo';
 
   const instance = await createApplication({ dataDir, source, env, logger });
   const { app, runtime } = instance;
@@ -38,6 +38,7 @@ async function main(): Promise<void> {
     const actualPort = address?.port ?? port;
     logger.info('server', `${APP_NAME} ${APP_VERSION} ist bereit – Port ${actualPort}, Bind ${host}, Daten ${dataDir}.`);
     if (source === 'demo') logger.info('server', 'Demo-Modus aktiv: Es werden keine echten Zattoo-Daten verwendet.');
+    else if (source === 'magenta') logger.info('server', 'Quelle: MagentaTV.');
     void runtime.start().catch((error) => {
       logger.error('server', `Initialisierung fehlgeschlagen: ${(error as Error).message}`);
     });

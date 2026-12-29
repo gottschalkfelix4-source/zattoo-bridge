@@ -41,13 +41,17 @@ def main():
         except Exception as exc:
             return fail(f"challenge_error: {type(exc).__name__}")
 
-        headers = {"Content-Type": "application/octet-stream"}
+        headers = {}
+        extra_headers = request.get("headers") or {}
+        if isinstance(extra_headers, dict):
+            headers.update({str(k): str(v) for k, v in extra_headers.items()})
         if request.get("userAgent"):
             headers["User-Agent"] = request["userAgent"]
         if request.get("referer"):
             headers["Referer"] = request["referer"]
         if request.get("origin"):
             headers["Origin"] = request["origin"]
+        headers["Content-Type"] = "application/octet-stream"
 
         try:
             response = requests.post(

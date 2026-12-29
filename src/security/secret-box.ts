@@ -79,7 +79,13 @@ export interface CredentialInfo {
   source: 'stored' | 'environment' | null;
 }
 
-/** Speichert ausschließlich die Zattoo-Zugangsdaten verschlüsselt in credentials.enc. */
+export interface CredentialStoreOptions {
+  fileName?: string;
+  envEmailVar?: string;
+  envPasswordVar?: string;
+}
+
+/** Speichert die Zugangsdaten der aktiven Quelle verschlüsselt im Datenordner. */
 export class CredentialStore {
   private readonly filePath: string;
   private readonly envEmail: string | undefined;
@@ -89,10 +95,13 @@ export class CredentialStore {
     dataDir: string,
     private readonly box: SecretBox,
     env: NodeJS.ProcessEnv = process.env,
+    options: CredentialStoreOptions = {},
   ) {
-    this.filePath = path.join(dataDir, 'credentials.enc');
-    this.envEmail = env.TVPROXY_ZATTOO_EMAIL?.trim() || undefined;
-    this.envPassword = env.TVPROXY_ZATTOO_PASSWORD || undefined;
+    this.filePath = path.join(dataDir, options.fileName ?? 'credentials.enc');
+    const emailVar = options.envEmailVar ?? 'TVPROXY_ZATTOO_EMAIL';
+    const passwordVar = options.envPasswordVar ?? 'TVPROXY_ZATTOO_PASSWORD';
+    this.envEmail = env[emailVar]?.trim() || undefined;
+    this.envPassword = env[passwordVar] || undefined;
   }
 
   get usesEnvironment(): boolean {

@@ -14,6 +14,7 @@ import { EpgService } from './services/epg-service.js';
 import { DemoAdapter } from './sources/demo-adapter.js';
 import type { SourceKind } from './domain/types.js';
 import type { SourceAdapter } from './sources/types.js';
+import { MagentaAdapter } from './sources/magenta-adapter.js';
 import { ZattooAdapter } from './sources/zattoo-adapter.js';
 import { DEFAULT_APP_VERSION } from './sources/zattoo-client.js';
 import { FfmpegRunner } from './streaming/ffmpeg.js';
@@ -76,19 +77,32 @@ export async function createApplication(options: CreateApplicationOptions): Prom
 
   const configStore = await ConfigStore.load(dataDir);
   const box = await SecretBox.open(dataDir, env.TVPROXY_MASTER_KEY);
-  const credentials = new CredentialStore(dataDir, box, env);
+  const credentials = new CredentialStore(
+    dataDir,
+    box,
+    env,
+    sourceKind === 'magenta'
+      ? { fileName: 'credentials-magenta.enc', envEmailVar: 'TVPROXY_MAGENTA_EMAIL', envPasswordVar: 'TVPROXY_MAGENTA_PASSWORD' }
+      : undefined,
+  );
 
   const widevine = new WidevineService({ dataDir, env, logger });
   const fairplay = new FairPlayProxy(logger);
-  if (sourceKind === 'zattoo' && widevine.isConfigured()) {
+  if (sourceKind !== 'demo' && widevine.isConfigured()) {
     logger.info('widevine', `Widevine-Entschlüsselung aktiv (CDM: ${path.basename(widevine.deviceFile)}).`);
-  } else if (sourceKind === 'zattoo') {
-    logger.info('widevine', 'Kein Widevine-CDM gefunden (data/widevine.wvd); DRM-Sender werden nur über klare Streams durchgereicht.');
+  } else if (sourceKind !== 'demo') {
+    logger.info('widevine', 'Kein Widevine-CDM gefunden (data/widevine.wvd); DRM-Sender sind nicht abspielbar.');
   }
 
   let adapter: SourceAdapter;
   if (sourceKind === 'demo') {
     adapter = new DemoAdapter();
+  } else if (sourceKind === 'magenta') {
+    adapter = new MagentaAdapter({
+      getCredentials: () => credentials.get(),
+      logger,
+      widevine,
+    });
   } else {
     adapter = new ZattooAdapter({
       getCredentials: () => credentials.get(),
@@ -186,7 +200,7 @@ export async function createApplication(options: CreateApplicationOptions): Prom
     res.status(500).json({ error: publicError });
   });
 
-  logger.info('server', `${APP_NAME} ${APP_VERSION} initialisiert (Quelle: ${sourceKind === 'demo' ? 'Demo' : 'Zattoo'}).`);
+  logger.info('server', `${APP_NAME} ${APP_VERSION} initialisiert (Quelle: ${sourceKind === 'demo' ? 'Demo' : sourceKind === 'magenta' ? 'MagentaTV' : 'Zattoo'}).`);
   return {
     app,
     runtime,
