@@ -107,7 +107,7 @@
     statusError: null,
     channelFilters: { search: '', filter: 'all', group: 'all' },
     hdhr: { tunerPending: null, savingTuners: false, nameDirty: false, savingName: false },
-    settings: { dirty: false, saving: false, savedAt: 0, accountBusy: false, emailDirty: false },
+    settings: { dirty: false, saving: false, savedAt: 0, accountBusy: false, emailDirty: false, otpRequired: false },
     epgLocalBusy: false,
   };
 
@@ -227,7 +227,9 @@
     }
     if (!response.ok) {
       const message = data && data.error && data.error.message ? data.error.message : `Anfrage fehlgeschlagen (HTTP ${response.status}).`;
-      throw new Error(message);
+      const error = new Error(message);
+      error.code = data && data.error ? data.error.code : undefined;
+      throw error;
     }
     return data;
   }
@@ -705,6 +707,7 @@
                 <div class="form-grid">
                   <div class="form-row"><label for="zattoo-email">E-Mail oder Benutzername</label><input class="input" id="zattoo-email" name="email" type="text" autocomplete="username" spellcheck="false" placeholder="name@beispiel.de" required></div>
                   <div class="form-row"><label for="zattoo-password">Passwort</label><input class="input" id="zattoo-password" name="password" type="password" autocomplete="current-password" placeholder="Passwort eingeben" required></div>
+                  <div class="form-row" id="zattoo-otp-row" hidden><label for="zattoo-otp">Bestätigungscode (SMS)</label><input class="input" id="zattoo-otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" spellcheck="false" placeholder="Code aus der SMS eingeben"><p class="field-hint">Der Code wird nicht gespeichert. Falls keine SMS angekommen ist, „Verbindung testen“ klicken, um einen neuen Code zu senden.</p></div>
                 </div>
                 <p class="field-hint" id="zattoo-hint" style="margin-top:10px">Das Passwort wird nie an den Browser zurückgegeben und verschlüsselt auf diesem Gerät gespeichert.</p>
                 <div class="account-actions">
@@ -1517,6 +1520,13 @@
 
     fillAccountEmail(false);
     const busy = state.settings.accountBusy;
+    const isMagenta = status.app.source === 'magenta';
+    const otpRow = document.getElementById('zattoo-otp-row');
+    const otpInput = document.getElementById('zattoo-otp');
+    if (connection.state === 'connected') state.settings.otpRequired = false;
+    const needsOtp = connection.state !== 'connected' && (state.settings.otpRequired || connection.lastErrorCode === 'OTP_REQUIRED');
+    if (otpRow) otpRow.hidden = !(isMagenta && needsOtp);
+    if (otpInput) otpInput.disabled = busy;
     let stateClass = '';
     let stateMarkup = '';
     if (connection.state === 'connected') {
@@ -1542,10 +1552,14 @@
     const password = document.getElementById('zattoo-password');
     if (submit) {
       submit.disabled = busy;
-      const renderKey = busy ? 'busy' : 'idle';
+      const renderKey = busy ? 'busy' : needsOtp ? 'otp' : 'idle';
       if (submit.dataset.renderKey !== renderKey) {
         submit.dataset.renderKey = renderKey;
-        submit.innerHTML = busy ? '<span class="spinner"></span> Anmeldung läuft …' : `${svg('shield')} Anmelden &amp; speichern`;
+        submit.innerHTML = busy
+          ? '<span class="spinner"></span> Anmeldung läuft …'
+          : needsOtp
+            ? `${svg('shield')} Code bestätigen`
+            : `${svg('shield')} Anmelden &amp; speichern`;
       }
     }
     if (testBtn) testBtn.disabled = busy || !credentials.configured;
@@ -1654,24 +1668,47 @@
     if (!emailInput || !passwordInput) return;
     const email = emailInput.value.trim();
     const password = passwordInput.value;
-    if (email.length < 2) {
-      hint.textContent = 'Bitte E-Mail-Adresse oder Benutzernamen eingeben.';
-      hint.classList.add('is-error');
-      emailInput.focus();
-      return;
-    }
-    if (!password) {
-      hint.textContent = `Bitte das ${providerName()}-Passwort eingeben.`;
-      hint.classList.add('is-error');
-      passwordInput.focus();
-      return;
+    const otpInput = document.getElementById('zattoo-otp');
+    const otp = otpInput ? otpInput.value.trim() : '';
+    const storedEmail = (state.status?.credentials?.email || '').trim();
+    const storedConfigured = Boolean(state.status?.credentials?.configured);
+    const otpPending = Boolean(
+      state.settings.otpRequired || state.status?.connection?.lastErrorCode === 'OTP_REQUIRED',
+    );
+    const otpFlow = providerName() === 'MagentaTV' && otpPending && storedConfigured
+      && email.toLowerCase() === storedEmail.toLowerCase();
+    if (otpFlow) {
+      if (!otp) {
+        hint.textContent = 'Bitte den Bestätigungscode aus der SMS eingeben. Für einen neuen Code „Verbindung testen“ klicken.';
+        hint.classList.add('is-error');
+        otpInput?.focus();
+        return;
+      }
+    } else {
+      if (email.length < 2) {
+        hint.textContent = 'Bitte E-Mail-Adresse oder Benutzernamen eingeben.';
+        hint.classList.add('is-error');
+        emailInput.focus();
+        return;
+      }
+      if (!password) {
+        hint.textContent = `Bitte das ${providerName()}-Passwort eingeben.`;
+        hint.classList.add('is-error');
+        passwordInput.focus();
+        return;
+      }
     }
     hint.textContent = 'Das Passwort wird nie an den Browser zurückgegeben und verschlüsselt auf diesem Gerät gespeichert.';
     hint.classList.remove('is-error');
     state.settings.accountBusy = true;
     updateAccountUi();
     try {
-      const result = await api('/api/credentials', { method: 'POST', body: { email, password } });
+      const result = otpFlow
+        ? await api('/api/credentials/otp', { method: 'POST', body: { otp } })
+        : await api('/api/credentials', {
+            method: 'POST',
+            body: otp ? { email, password, otp } : { email, password },
+          });
       if (state.status) {
         state.status.connection = result.connection;
         state.status.channels = result.channels;
@@ -1679,16 +1716,26 @@
         state.status.credentials = { ...state.status.credentials, configured: true, email, source: 'stored' };
       }
       passwordInput.value = '';
+      if (otpInput) otpInput.value = '';
+      state.settings.otpRequired = false;
       state.settings.emailDirty = false;
       toast(`Mit ${providerName()} verbunden. Sender und EPG werden geladen.`, 'success');
       await refreshData();
       await loadChannels(false);
     } catch (error) {
-      toast(error.message, 'error');
+      if (error && error.code === 'OTP_REQUIRED') {
+        state.settings.otpRequired = true;
+        toast(error.message, 'info');
+      } else {
+        toast(error.message, 'error');
+      }
       await refreshData();
     } finally {
       state.settings.accountBusy = false;
-      if (state.page === 'settings') updateAccountUi();
+      if (state.page === 'settings') {
+        updateAccountUi();
+        if (state.settings.otpRequired) document.getElementById('zattoo-otp')?.focus();
+      }
     }
   }
 
@@ -1697,16 +1744,28 @@
     state.settings.accountBusy = true;
     updateAccountUi();
     try {
-      const result = await api('/api/connection/test', { method: 'POST' });
+      const otpInput = document.getElementById('zattoo-otp');
+      const otp = otpInput && !document.getElementById('zattoo-otp-row')?.hidden ? otpInput.value.trim() : '';
+      const result = await api('/api/connection/test', { method: 'POST', body: otp ? { otp } : {} });
       if (state.status) state.status.connection = result.connection;
+      if (otpInput) otpInput.value = '';
+      state.settings.otpRequired = false;
       toast(`Verbindung zu ${providerName()} erfolgreich.`, 'success');
       await refreshData();
     } catch (error) {
-      toast(error.message, 'error');
+      if (error && error.code === 'OTP_REQUIRED') {
+        state.settings.otpRequired = true;
+        toast(error.message, 'info');
+      } else {
+        toast(error.message, 'error');
+      }
       await refreshData();
     } finally {
       state.settings.accountBusy = false;
-      if (state.page === 'settings') updateAccountUi();
+      if (state.page === 'settings') {
+        updateAccountUi();
+        if (state.settings.otpRequired) document.getElementById('zattoo-otp')?.focus();
+      }
     }
   }
 
@@ -1724,8 +1783,11 @@
       state.settings.accountBusy = false;
       const email = document.getElementById('zattoo-email');
       const password = document.getElementById('zattoo-password');
+      const otp = document.getElementById('zattoo-otp');
       if (email) email.value = '';
       if (password) password.value = '';
+      if (otp) otp.value = '';
+      state.settings.otpRequired = false;
       toast('Abgemeldet. Zugangsdaten und lokale Caches wurden gelöscht.', 'success');
       await refreshData();
     } catch (error) {

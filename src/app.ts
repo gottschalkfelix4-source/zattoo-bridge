@@ -8,7 +8,7 @@ import { AppError, errorToPublic } from './errors.js';
 import { registerApiRoutes } from './http/api-routes.js';
 import { registerHdhrRoutes } from './http/hdhr-routes.js';
 import { Runtime } from './runtime.js';
-import { CredentialStore, SecretBox } from './security/secret-box.js';
+import { CredentialStore, MagentaSessionStore, SecretBox } from './security/secret-box.js';
 import { ChannelsService } from './services/channels-service.js';
 import { EpgService } from './services/epg-service.js';
 import { DemoAdapter } from './sources/demo-adapter.js';
@@ -63,7 +63,7 @@ function securityHeaders(_req: Request, res: Response, next: NextFunction): void
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; img-src 'self' data: https://images.zattic.com https://*.zattic.com https://logos.zattic.com; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+    "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
   );
   next();
 }
@@ -98,10 +98,13 @@ export async function createApplication(options: CreateApplicationOptions): Prom
   if (sourceKind === 'demo') {
     adapter = new DemoAdapter();
   } else if (sourceKind === 'magenta') {
+    const magentaSession = new MagentaSessionStore(dataDir, box);
     adapter = new MagentaAdapter({
       getCredentials: () => credentials.get(),
       logger,
       widevine,
+      loadSession: () => magentaSession.load(),
+      saveSession: (session) => (session ? magentaSession.save(session) : magentaSession.clear()),
     });
   } else {
     adapter = new ZattooAdapter({

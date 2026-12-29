@@ -8,14 +8,16 @@ import type {
 import { AppError } from '../errors.js';
 import type { WidevineService } from '../streaming/widevine.js';
 import type { Logger } from '../util/logger.js';
-import { MagentaClient } from './magenta-client.js';
-import type { SourceAdapter, StreamRequest } from './types.js';
+import { MagentaClient, type MagentaSessionSnapshot } from './magenta-client.js';
+import type { ConnectOptions, SourceAdapter, StreamRequest } from './types.js';
 
 export interface MagentaAdapterOptions {
   getCredentials: () => Promise<Credentials | null>;
   logger: Logger;
   widevine?: WidevineService;
   createClient?: () => MagentaClient;
+  loadSession?: () => Promise<MagentaSessionSnapshot | null>;
+  saveSession?: (session: MagentaSessionSnapshot | null) => Promise<void>;
 }
 
 function baseStatus(): ProviderStatus {
@@ -48,7 +50,13 @@ export class MagentaAdapter implements SourceAdapter {
     this.logger = options.logger;
     this.getCredentials = options.getCredentials;
     this.widevine = options.widevine;
-    this.client = options.createClient ? options.createClient() : new MagentaClient({ logger: options.logger });
+    this.client = options.createClient
+      ? options.createClient()
+      : new MagentaClient({
+          logger: options.logger,
+          loadSession: options.loadSession,
+          saveSession: options.saveSession,
+        });
   }
 
   getStatus(): ProviderStatus {
@@ -68,15 +76,15 @@ export class MagentaAdapter implements SourceAdapter {
     }
   }
 
-  async connect(): Promise<void> {
+  async connect(options?: ConnectOptions): Promise<void> {
     if (this.connectPromise) return this.connectPromise;
-    this.connectPromise = this.doConnect().finally(() => {
+    this.connectPromise = this.doConnect(options).finally(() => {
       this.connectPromise = null;
     });
     return this.connectPromise;
   }
 
-  private async doConnect(): Promise<void> {
+  private async doConnect(options?: ConnectOptions): Promise<void> {
     const credentials = await this.getCredentials();
     if (!credentials) {
       this.status = baseStatus();
@@ -90,7 +98,7 @@ export class MagentaAdapter implements SourceAdapter {
       lastErrorCode: null,
     };
     try {
-      await this.client.login(credentials);
+      await this.client.login(credentials, { otp: options?.otp });
       this.status = {
         kind: 'magenta',
         state: 'connected',
@@ -123,6 +131,7 @@ export class MagentaAdapter implements SourceAdapter {
   }
 
   async disconnect(): Promise<void> {
+    await this.client.reset();
     this.status = { ...baseStatus(), message: 'Von MagentaTV abgemeldet.' };
   }
 

@@ -102,9 +102,10 @@ export class Runtime {
       const now = Date.now();
       const config = configStore.get();
 
+      const providerName = adapter.kind === 'magenta' ? 'MagentaTV' : adapter.kind === 'demo' ? 'Demo' : 'Zattoo';
       if (status.state !== 'connected') {
         if (this.lastObservedState === 'connected') {
-          logger.warn('runtime', 'Verbindung zu Zattoo wurde unterbrochen.');
+          logger.warn('runtime', `Verbindung zu ${providerName} wurde unterbrochen.`);
         }
         this.lastObservedState = status.state;
         if (status.state === 'error' && isRetryableConnectionError(status.lastErrorCode) && now >= this.nextConnectRetryAt) {
@@ -112,7 +113,7 @@ export class Runtime {
           if (info.configured) {
             this.nextConnectRetryAt = now + this.connectBackoffMs;
             this.connectBackoffMs = Math.min(this.connectBackoffMs * 2, 10 * 60_000);
-            logger.info('runtime', 'Erneuter Verbindungsversuch zu Zattoo.');
+            logger.info('runtime', `Erneuter Verbindungsversuch zu ${providerName}.`);
             adapter.connect().then(() => {
               this.resetTimers();
               void this.tick();

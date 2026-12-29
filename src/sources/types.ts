@@ -14,11 +14,16 @@ export interface StreamRequest {
   streamType: StreamType;
 }
 
+export interface ConnectOptions {
+  /** Einmaliger Bestätigungscode (z. B. Telekom-Login per SMS). */
+  otp?: string;
+}
+
 export interface SourceAdapter {
   readonly kind: SourceKind;
   init(): Promise<void>;
   getStatus(): ProviderStatus;
-  connect(): Promise<void>;
+  connect(options?: ConnectOptions): Promise<void>;
   disconnect(): Promise<void>;
   fetchChannels(): Promise<RawChannelCatalog>;
   fetchGuide(start: number, end: number): Promise<Record<string, RawProgram[]>>;

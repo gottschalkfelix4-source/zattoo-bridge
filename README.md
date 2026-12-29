@@ -135,7 +135,8 @@ Für den Demo-Modus in Docker: `TVPROXY_SOURCE=demo` setzen.
 
 Neben Zattoo kann die Bridge auch MagentaTV (klassische OTT-API) als Quelle nutzen. Dafür `TVPROXY_SOURCE=magenta` setzen und die MagentaTV-Zugangsdaten entweder über die Oberfläche (Einstellungen → Konto) oder über `TVPROXY_MAGENTA_EMAIL` / `TVPROXY_MAGENTA_PASSWORD` hinterlegen. Die Zugangsdaten werden getrennt von Zattoo in `credentials-magenta.enc` gespeichert.
 
-- Login über Telekom-IDM-OAuth (E-Mail/Passwort); Konten mit 2FA/Captcha werden ggf. nicht unterstützt.
+- Login über Telekom-IDM-OAuth (E-Mail/Passwort inkl. Risiko-Cookie). Verlangt Telekom einen Bestätigungscode per SMS, erscheint in den Einstellungen ein Code-Feld; nach erfolgreicher Anmeldung wird das Refresh-Token verschlüsselt in `magenta-session.enc` gespeichert, sodass Neustarts meist ohne neuen SMS-Code funktionieren.
+- Meldet Telekom „Gesperrte Merkmale“, wurde der Login vorübergehend eingeschränkt (z. B. nach mehreren abgebrochenen Code-Versuchen). Dann hilft meist nur, bis zu 24 Stunden zu warten; währenddessen keine neuen Versuche starten.
 - Senderliste, Streams (DASH) und EPG über die MagentaTV-EPG-API; die Streams sind Widevine-geschützt und werden mit `widevine.wvd` / `pywidevine` entschlüsselt.
 - Für MagentaTV 2.0 kann der Login-Flow abweichen und muss ggf. separat getestet werden.
 - Zattoo bleibt die Standardquelle; für MagentaTV den Container/Prozess mit `TVPROXY_SOURCE=magenta` starten.

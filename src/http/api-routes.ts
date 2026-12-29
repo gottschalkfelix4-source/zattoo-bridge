@@ -31,6 +31,13 @@ const BulkToggleSchema = z.object({ enabled: z.boolean() }).strict();
 const CredentialsSchema = z.object({
   email: z.string().trim().min(2).max(250),
   password: z.string().min(1).max(500),
+  otp: z.string().trim().min(1).max(20).optional(),
+}).strict();
+const OtpRequestSchema = z.object({
+  otp: z.string().trim().min(1).max(20).optional(),
+}).strict();
+const OtpCodeSchema = z.object({
+  otp: z.string().trim().min(1).max(20),
 }).strict();
 
 type AsyncHandler = (req: Request, res: Response, next: NextFunction) => Promise<unknown>;
@@ -214,7 +221,7 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
       if (code === 'ENV_CREDENTIALS') throw new AppError('ENV_CREDENTIALS', (error as Error).message, 409);
       throw new AppError('CREDENTIAL_STORE', (error as Error).message, 500);
     }
-    await adapter.connect();
+    await adapter.connect({ otp: body.otp });
     await runtime.refreshAfterConnect();
     res.json({
       ok: true,
@@ -224,7 +231,26 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
     });
   }));
 
-  app.post('/api/connection/test', wrap(async (_req, res) => {
+  app.post('/api/credentials/otp', wrap(async (req, res) => {
+    if (sourceKind === 'demo') {
+      throw new AppError('DEMO_MODE', 'Im Demo-Modus wird kein Bestätigungscode benötigt.', 400);
+    }
+    const info = await credentials.info();
+    if (!info.configured) {
+      throw new AppError('NO_CREDENTIALS', 'Es sind keine Zugangsdaten gespeichert.', 400);
+    }
+    const body = validate(OtpCodeSchema, req.body);
+    await adapter.connect({ otp: body.otp });
+    await runtime.refreshAfterConnect();
+    res.json({
+      ok: true,
+      connection: adapter.getStatus(),
+      channels: channels.getStats(),
+      epg: epg.getMeta(),
+    });
+  }));
+
+  app.post('/api/connection/test', wrap(async (req, res) => {
     if (sourceKind === 'demo') {
       res.json({ ok: true, connection: adapter.getStatus() });
       return;
@@ -233,7 +259,8 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
     if (!info.configured) {
       throw new AppError('NO_CREDENTIALS', `Es sind keine ${providerLabel(sourceKind)}-Zugangsdaten gespeichert.`, 400);
     }
-    await adapter.connect();
+    const body = validate(OtpRequestSchema, req.body ?? {});
+    await adapter.connect({ otp: body.otp });
     runtime.kickSync();
     res.json({ ok: true, connection: adapter.getStatus() });
   }));

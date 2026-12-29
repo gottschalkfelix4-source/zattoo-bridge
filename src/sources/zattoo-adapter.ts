@@ -24,7 +24,7 @@ export interface ZattooAdapterOptions {
   fairplay?: FairPlayProxy;
 }
 
-const NON_RETRYABLE = new Set(['AUTH_FAILED', 'NO_CREDENTIALS', 'PROTOCOL', 'DRM_NOT_SUPPORTED']);
+const NON_RETRYABLE = new Set(['AUTH_FAILED', 'NO_CREDENTIALS', 'PROTOCOL', 'DRM_NOT_SUPPORTED', 'OTP_REQUIRED', 'LOGIN_BLOCKED']);
 
 export function isRetryableConnectionError(code: string | null): boolean {
   return !code || !NON_RETRYABLE.has(code);

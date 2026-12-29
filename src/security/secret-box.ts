@@ -152,3 +152,45 @@ export class CredentialStore {
     await rm(this.filePath, { force: true });
   }
 }
+
+export interface StoredMagentaSession {
+  email: string;
+  refreshToken: string;
+}
+
+/** Speichert das MagentaTV-Refresh-Token verschlüsselt, damit Neustarts keinen SMS-Code benötigen. */
+export class MagentaSessionStore {
+  private readonly filePath: string;
+
+  constructor(dataDir: string, private readonly box: SecretBox, fileName = 'magenta-session.enc') {
+    this.filePath = path.join(dataDir, fileName);
+  }
+
+  async load(): Promise<StoredMagentaSession | null> {
+    try {
+      const token = (await readFile(this.filePath, 'utf8')).trim();
+      if (!token) return null;
+      const session = this.box.decrypt<StoredMagentaSession>(token);
+      if (typeof session.email !== 'string' || typeof session.refreshToken !== 'string') return null;
+      if (!session.email || !session.refreshToken) return null;
+      return session;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      return null;
+    }
+  }
+
+  async save(session: StoredMagentaSession): Promise<void> {
+    if (!session.email || !session.refreshToken) {
+      await this.clear();
+      return;
+    }
+    await mkdir(path.dirname(this.filePath), { recursive: true });
+    await writeFile(this.filePath, `${this.box.encrypt(session)}\n`, { mode: 0o600 });
+    await chmod(this.filePath, 0o600).catch(() => undefined);
+  }
+
+  async clear(): Promise<void> {
+    await rm(this.filePath, { force: true });
+  }
+}

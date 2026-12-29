@@ -48,4 +48,13 @@ export class CookieJar {
   get(name: string): string | undefined {
     return this.cookies.get(name);
   }
+
+  set(name: string, value: string): void {
+    if (value) this.cookies.set(name, value);
+    else this.cookies.delete(name);
+  }
+
+  delete(name: string): void {
+    this.cookies.delete(name);
+  }
 }
