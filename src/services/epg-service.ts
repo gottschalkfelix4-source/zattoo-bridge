@@ -389,11 +389,13 @@ export class EpgService extends EventEmitter {
     if (this.xmlCache && this.xmlCache.version === this.outputVersion) return this.xmlCache.xml;
     const config = this.configStore.get();
     const channels = this.channelsService.getEnabledChannels();
+    const providerName = this.adapter.kind === 'magenta' ? 'MagentaTV' : this.adapter.kind === 'demo' ? 'Demo' : 'Zattoo';
     const xml = buildXmltv({
       channels,
       programsByChannel: this.programsByChannel,
       timeZone: config.timezone,
       generatedAt: new Date(),
+      providerName,
     });
     const buffer = Buffer.from(xml, 'utf8');
     this.xmlCache = { version: this.outputVersion, xml: buffer, gzip: null };

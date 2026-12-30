@@ -78,6 +78,7 @@ function pushDiscovery(queue: Handler[]): void {
           specialRightsProfiles: { clientData: [] },
         },
         livetv: { drm: { widevineLicenseAcquisitionUrl: 'https://widevine.test/wv' } },
+        ngiss: { basicUrl: 'https://scale.test/', callParameter: 'client=test' },
       });
     },
   );
@@ -222,7 +223,11 @@ describe('Magenta2Client', () => {
     );
     const channels = await client.fetchChannels();
     expect(channels).toHaveLength(1);
-    expect(channels[0]).toMatchObject({ cid: '12345', title: 'Das Erste', logoUrl: 'https://logo.test/ard.png' });
+    expect(channels[0]).toMatchObject({
+      cid: '12345',
+      title: 'Das Erste',
+      logoUrl: 'https://scale.test/iss?client=test&x=120&y=42&ar=keep&src=https%3A%2F%2Flogo.test%2Fard.png',
+    });
 
     const stream = await client.resolveStream('12345');
     expect(stream.url).toBe('https://cdn.test/live.mpd');

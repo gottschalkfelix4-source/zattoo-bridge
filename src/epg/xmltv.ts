@@ -53,16 +53,18 @@ export interface XmltvOptions {
   programsByChannel: ReadonlyMap<string, readonly EpgProgram[]>;
   timeZone: string;
   generatedAt?: Date;
+  providerName?: string;
 }
 
 export function buildXmltv(options: XmltvOptions): string {
   const { channels, programsByChannel, timeZone } = options;
+  const providerName = options.providerName ?? 'Zattoo';
   const generatedAt = options.generatedAt ?? new Date();
   const sortedChannels = [...channels].sort((a, b) => (a.number ?? 999999) - (b.number ?? 999999));
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<!DOCTYPE tv SYSTEM "xmltv.dtd">',
-    `<tv generator-info-name="Zattoo HDHomeRun Bridge" source-info-name="Zattoo" date="${generatedAt.toISOString().slice(0, 10).replace(/-/g, '')}">`,
+    `<tv generator-info-name="${escapeXml(providerName)} HDHomeRun Bridge" source-info-name="${escapeXml(providerName)}" date="${generatedAt.toISOString().slice(0, 10).replace(/-/g, '')}">`,
   ];
 
   for (const channel of sortedChannels) {

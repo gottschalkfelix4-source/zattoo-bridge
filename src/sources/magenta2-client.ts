@@ -83,6 +83,8 @@ interface Magenta2Config {
   accountUri: string;
   locationId: string;
   widevineLicenseUrl: string;
+  imageScaleBaseUrl: string;
+  imageScaleCallParameter: string;
   specialRights: Record<string, { liveTv: boolean }>;
 }
 
@@ -436,6 +438,7 @@ export class Magenta2Client {
 
     const livetvDrm = asRecord(asRecord(manifestDoc.livetv)?.drm) ?? {};
     const vodDrm = asRecord(asRecord(manifestDoc.vod)?.drm) ?? {};
+    const ngiss = asRecord(manifestDoc.ngiss) ?? {};
     const specialRights: Record<string, { liveTv: boolean }> = {};
     const rightsEntries = Array.isArray(asRecord(mpx.specialRightsProfiles)?.clientData)
       ? (asRecord(mpx.specialRightsProfiles)!.clientData as unknown[])
@@ -472,6 +475,8 @@ export class Magenta2Client {
       widevineLicenseUrl: cleanString(livetvDrm.widevineLicenseAcquisitionUrl)
         ?? cleanString(vodDrm.widevineLicenseAcquisitionUrl)
         ?? DEFAULT_WIDEVINE_URL,
+      imageScaleBaseUrl: cleanString(ngiss.basicUrl) ?? 'https://ngiss.t-online.de/',
+      imageScaleCallParameter: cleanString(ngiss.callParameter) ?? 'client=ftp22',
       specialRights,
     };
     this.logger.info('magenta2', 'MagentaTV-2.0-Konfiguration geladen.');
@@ -862,6 +867,22 @@ export class Magenta2Client {
     return channels;
   }
 
+  private buildScaledImageUrl(originalUrl: string | null, config: Magenta2Config, width = 120, height = 42): string | null {
+    if (!originalUrl) return null;
+    try {
+      const base = `${config.imageScaleBaseUrl.replace(/\/+$/, '')}/iss`;
+      if (originalUrl.startsWith(`${base}?`)) return originalUrl;
+      const params = new URLSearchParams(config.imageScaleCallParameter);
+      params.set('x', String(width));
+      params.set('y', String(height));
+      params.set('ar', 'keep');
+      params.set('src', originalUrl);
+      return `${base}?${params.toString()}`;
+    } catch {
+      return originalUrl;
+    }
+  }
+
   private async fetchStationMetadata(
     config: Magenta2Config,
     signal?: AbortSignal,
@@ -896,9 +917,10 @@ export class Magenta2Client {
         if (!stationInfo || !stationId) continue;
         const title = (cleanString(stationInfo.title) ?? cleanString(record.title) ?? stationId).replace(/ - Main$/, '');
         const thumbnails = asRecord(stationInfo.thumbnails);
-        const logoUrl = cleanString(asRecord(thumbnails?.stationLogo)?.url)
+        const originalLogoUrl = cleanString(asRecord(thumbnails?.stationLogo)?.url)
           ?? cleanString(asRecord(thumbnails?.stationLogoColored)?.url)
           ?? null;
+        const logoUrl = this.buildScaledImageUrl(originalLogoUrl, config);
         const channelNumberRaw = stationInfo['dt$displayChannelNumber'] ?? record['dt$displayChannelNumber'];
         const channelNumber = Number(channelNumberRaw);
         metadata[stationId] = {
