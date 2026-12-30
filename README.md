@@ -105,18 +105,21 @@ Für DRM-Sender in HD (Widevine bzw. 1080p-FairPlay-HLS) muss die Widevine-L3-CD
 
 ### Unraid
 
-Das Dockerman-Template liegt unter [`unraid/zattoo-bridge.xml`](unraid/zattoo-bridge.xml) und kann in Unraid unter **Docker → Docker Repositories** über die Template-URL
+Das Dockerman-Template für Zattoo liegt unter [`unraid/zattoo-bridge.xml`](unraid/zattoo-bridge.xml), das für MagentaTV 2.0 unter [`unraid/magenta-bridge.xml`](unraid/magenta-bridge.xml) (eigener Container, Port `8302`, App-Daten unter `/mnt/user/appdata/magenta-hdhomerun-bridge`). Beide können parallel in Unraid unter **Docker → Docker Repositories** über die Template-URLs hinzugefügt werden:
 
 ```text
 https://raw.githubusercontent.com/gottschalkfelix4-source/zattoo-bridge/main/unraid/zattoo-bridge.xml
+https://raw.githubusercontent.com/gottschalkfelix4-source/zattoo-bridge/main/unraid/magenta-bridge.xml
 ```
 
-hinzugefügt werden. App-Daten liegen standardmäßig unter `/mnt/user/appdata/zattoo-hdhomerun-bridge`; `widevine.wvd` dort ablegen. Der Container läuft als `99:100` (Unraid `nobody:users`), der Port ist standardmäßig `8300`.
+`widevine.wvd` im jeweiligen App-Daten-Ordner ablegen. Die Container laufen als `99:100` (Unraid `nobody:users`).
 
 Alternativ das Template per Einzeiler direkt in den Unraid-Template-Ordner legen (danach erscheint es unter **Docker → Container hinzufügen → Benutzerdefinierte Vorlagen**):
 
 ```bash
-mkdir -p /boot/config/plugins/dockerMan/templates-user && curl -fsSL https://raw.githubusercontent.com/gottschalkfelix4-source/zattoo-bridge/main/unraid/zattoo-bridge.xml -o /boot/config/plugins/dockerMan/templates-user/my-zattoo-hdhomerun-bridge.xml
+mkdir -p /boot/config/plugins/dockerMan/templates-user
+curl -fsSL https://raw.githubusercontent.com/gottschalkfelix4-source/zattoo-bridge/main/unraid/zattoo-bridge.xml -o /boot/config/plugins/dockerMan/templates-user/my-zattoo-hdhomerun-bridge.xml
+curl -fsSL https://raw.githubusercontent.com/gottschalkfelix4-source/zattoo-bridge/main/unraid/magenta-bridge.xml -o /boot/config/plugins/dockerMan/templates-user/my-magenta-hdhomerun-bridge.xml
 ```
 
 > **Wichtig bei Docker:** Öffne die Oberfläche für die Einrichtung über die LAN-IP des Hosts (z. B. `http://192.168.1.20:8300`) oder setze in den Einstellungen die **Öffentliche Basis-URL**, damit Lineup und XMLTV die für den Medienserver erreichbare Adresse enthalten. Im Container wird die automatische LAN-IP-Erkennung bewusst nicht verwendet.
