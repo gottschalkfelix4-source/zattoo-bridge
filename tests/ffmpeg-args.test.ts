@@ -48,4 +48,17 @@ describe('buildFfmpegArgs', () => {
     expect(args).not.toContain('-cenc_decryption_keys');
     expect(args).not.toContain('-cenc_decryption_key');
   });
+
+  it('wählt die beste DASH-Repräsentation für Video und Audio', () => {
+    const args = buildFfmpegArgs({
+      url: 'https://cdn.example/master.mpd',
+      streamType: 'dash_widevine',
+      headers: {},
+      videoStreamIndex: 4,
+      audioStreamIndex: 1,
+    });
+    expect(args).toContain('0:v:4?');
+    expect(args).toContain('0:a:1?');
+    expect(args).not.toContain('0:v:0?');
+  });
 });

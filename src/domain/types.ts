@@ -123,6 +123,9 @@ export interface ResolvedStream {
   licenseUrl?: string;
   /** Bei verschlüsselten Streams: KID/Key-Paare für die CENC-Entschlüsselung durch FFmpeg. */
   decryptionKeys?: DecryptionKey[];
+  /** Beste Video-/Audio-Repräsentation im DASH-Manifest (FFmpeg-Streamindex). */
+  videoStreamIndex?: number;
+  audioStreamIndex?: number;
 }
 
 export type ConnectionState = 'unconfigured' | 'connecting' | 'connected' | 'error';

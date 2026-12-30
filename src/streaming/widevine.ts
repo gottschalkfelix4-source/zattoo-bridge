@@ -66,10 +66,64 @@ export class WidevineService {
 
     const pssh = await this.fetchPssh(stream, signal);
     const keys = await this.fetchKeys(stream.licenseUrl, stream, pssh, signal);
-    return { ...stream, decryptionKeys: keys };
+    return {
+      ...stream,
+      decryptionKeys: keys,
+      videoStreamIndex: pssh.videoStreamIndex,
+      audioStreamIndex: pssh.audioStreamIndex,
+    };
   }
 
-  private async fetchPssh(stream: ResolvedStream, signal?: AbortSignal): Promise<{ pssh: string | null; keyIds: string[] }> {
+  private selectDashStreamIndices(mpd: string): { videoStreamIndex: number; audioStreamIndex: number } {
+    let videoStreamIndex = 0;
+    let audioStreamIndex = 0;
+    let videoCount = 0;
+    let audioCount = 0;
+    let bestVideoScore = -1;
+    let bestAudioScore = -1;
+    const attr = (tag: string, name: string): string => {
+      const match = new RegExp(`\\b${name}=["']([^"']+)["']`, 'i').exec(tag);
+      return match?.[1] ?? '';
+    };
+    for (const match of mpd.matchAll(/<AdaptationSet\b[^>]*>[\s\S]*?<\/AdaptationSet>/gi)) {
+      const block = match[0];
+      const headEnd = block.indexOf('>');
+      const head = headEnd >= 0 ? block.slice(0, headEnd + 1) : block;
+      const contentType = attr(head, 'contentType');
+      const mimeType = attr(head, 'mimeType');
+      const isVideo = contentType === 'video' || /^video\//i.test(mimeType);
+      const isAudio = contentType === 'audio' || /^audio\//i.test(mimeType);
+      if (!isVideo && !isAudio) continue;
+      const lang = attr(head, 'lang').toLowerCase();
+      const german = /^(de|deu|ger)(-|$)/.test(lang);
+      for (const repMatch of block.matchAll(/<Representation\b[^>]*>/gi)) {
+        const tag = repMatch[0];
+        const bandwidth = Number(attr(tag, 'bandwidth')) || 0;
+        if (isVideo) {
+          const score = bandwidth;
+          if (score > bestVideoScore) {
+            bestVideoScore = score;
+            videoStreamIndex = videoCount;
+          }
+          videoCount += 1;
+        } else {
+          const audioGerman = german || /_(deu|ger)(_|=)/i.test(attr(tag, 'id'));
+          const score = (audioGerman ? 1_000_000_000 : 0) + bandwidth;
+          if (score > bestAudioScore) {
+            bestAudioScore = score;
+            audioStreamIndex = audioCount;
+          }
+          audioCount += 1;
+        }
+      }
+    }
+    return { videoStreamIndex, audioStreamIndex };
+  }
+
+  private async fetchPssh(
+    stream: ResolvedStream,
+    signal?: AbortSignal,
+  ): Promise<{ pssh: string | null; keyIds: string[]; videoStreamIndex: number; audioStreamIndex: number }> {
     let response: Response;
     try {
       response = await fetch(stream.url, {
@@ -84,10 +138,11 @@ export class WidevineService {
       throw new AppError('WIDEVINE_MANIFEST_FAILED', `Das Widevine-DASH-Manifest meldet HTTP ${response.status}.`, 502, true);
     }
     const mpd = await response.text();
+    const indices = this.selectDashStreamIndices(mpd);
     const match = /<cenc:pssh[^>]*>\s*([^<\s]+)\s*<\/cenc:pssh>/i.exec(mpd)
       ?? /<(?:[a-z0-9]+:)?pssh[^>]*>\s*([^<\s]+)\s*<\/(?:[a-z0-9]+:)?pssh>/i.exec(mpd);
     if (match?.[1]) {
-      return { pssh: match[1], keyIds: [] };
+      return { pssh: match[1], keyIds: [], ...indices };
     }
     const keyIds = new Set<string>();
     for (const kidMatch of mpd.matchAll(/\bdefault_KID\s*=\s*["']([0-9a-fA-F-]{32,36})["']/g)) {
@@ -100,10 +155,10 @@ export class WidevineService {
     }
     if (keyIds.size === 0) {
       const pssh = await this.fetchPsshFromInitSegment(mpd, response.url || stream.url, stream.headers, signal);
-      if (pssh) return { pssh, keyIds: [] };
+      if (pssh) return { pssh, keyIds: [], ...indices };
       throw new AppError('WIDEVINE_MANIFEST_FAILED', 'Im DASH-Manifest wurde kein Widevine-PSSH und keine KID gefunden.', 502);
     }
-    return { pssh: null, keyIds: [...keyIds] };
+    return { pssh: null, keyIds: [...keyIds], ...indices };
   }
 
   private async fetchPsshFromInitSegment(
