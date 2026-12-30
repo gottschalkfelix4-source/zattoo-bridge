@@ -46,6 +46,7 @@ export class MagentaAdapter implements SourceAdapter {
   private readonly client: Magenta2Client;
   private status: ProviderStatus = baseStatus();
   private connectPromise: Promise<void> | null = null;
+  private keepAliveTimer: NodeJS.Timeout | null = null;
 
   constructor(options: MagentaAdapterOptions) {
     this.logger = options.logger;
@@ -63,6 +64,33 @@ export class MagentaAdapter implements SourceAdapter {
     return { ...this.status, capabilities: { ...this.status.capabilities } };
   }
 
+  private stopKeepAlive(): void {
+    if (this.keepAliveTimer) {
+      clearInterval(this.keepAliveTimer);
+      this.keepAliveTimer = null;
+    }
+  }
+
+  private startKeepAlive(): void {
+    this.stopKeepAlive();
+    this.keepAliveTimer = setInterval(() => {
+      void this.client.ensureSessionFresh().then(() => {
+        if (this.status.state === 'connected') {
+          this.status = { ...this.status, lastError: null, lastErrorCode: null };
+        }
+      }).catch((error: unknown) => {
+        if (error instanceof AppError && error.code === 'AUTH_EXPIRED') {
+          this.applyError(error);
+          return;
+        }
+        if (error instanceof AppError && error.code === 'ABORTED') return;
+        const message = error instanceof AppError ? error.message : 'MagentaTV-Sitzung konnte nicht erneuert werden.';
+        this.logger.warn('magenta2', `Sitzungserneuerung vorübergehend fehlgeschlagen: ${message}`);
+      });
+    }, 15 * 60_000);
+    this.keepAliveTimer.unref?.();
+  }
+
   private applyConnected(): void {
     this.status = {
       kind: 'magenta',
@@ -77,9 +105,11 @@ export class MagentaAdapter implements SourceAdapter {
       lastConnectedAt: new Date().toISOString(),
       capabilities: { replay: false, recording: false },
     };
+    this.startKeepAlive();
   }
 
   private applyError(error: unknown): void {
+    this.stopKeepAlive();
     const code = error instanceof AppError ? error.code : 'CONNECTION_FAILED';
     const message = error instanceof AppError ? error.message : 'Verbindung zu MagentaTV fehlgeschlagen.';
     this.status = {
@@ -142,6 +172,7 @@ export class MagentaAdapter implements SourceAdapter {
 
   async startDeviceLogin(): Promise<Magenta2DeviceLoginInfo> {
     const info = await this.client.startDeviceLogin();
+    this.stopKeepAlive();
     if (info.status === 'pending') {
       this.status = {
         ...this.status,
@@ -193,6 +224,7 @@ export class MagentaAdapter implements SourceAdapter {
   }
 
   async disconnect(): Promise<void> {
+    this.stopKeepAlive();
     await this.client.reset();
     this.status = baseStatus('Von MagentaTV abgemeldet.');
   }
@@ -225,7 +257,8 @@ export class MagentaAdapter implements SourceAdapter {
     } catch (error) {
       if (error instanceof AppError) {
         this.logger.warn('magenta2', `Senderliste: [${error.code}] ${error.message}`);
-        if (error.code === 'AUTH_FAILED' || error.code === 'PROTOCOL' || error.code === 'NOT_CONNECTED') {
+        if (error.code === 'AUTH_FAILED' || error.code === 'AUTH_EXPIRED' || error.code === 'PROTOCOL' || error.code === 'NOT_CONNECTED') {
+          this.stopKeepAlive();
           this.status = {
             ...this.status,
             state: 'error',
@@ -268,6 +301,7 @@ export class MagentaAdapter implements SourceAdapter {
     } catch (error) {
       if (error instanceof AppError) {
         this.logger.warn('magenta2', `Stream-Auflösung: [${error.code}] ${error.message}`);
+        if (error.code === 'AUTH_EXPIRED') this.applyError(error);
       }
       throw error;
     }

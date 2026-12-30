@@ -250,4 +250,75 @@ describe('Magenta2Client', () => {
     expect(guide['12345']).toHaveLength(1);
     expect(guide['12345']![0]).toMatchObject({ title: 'Tagesschau', description: 'Nachrichten', subtitle: 'Ausgabe 20 Uhr' });
   });
+
+  it('erneuert die Sitzung vor Ablauf genau einmal und rotiert das Refresh-Token', async () => {
+    let now = 1_800_000_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const queue: Handler[] = [];
+    const personaJwt = makeJwt({ exp: Math.floor(now / 1000) + 3600 });
+    const yoAccess = makeJwt({
+      dc_cts_persona_token: personaJwt,
+      dc_cts_account_uri: 'http://access.auth.theplatform.com/data/Account/2709353023',
+      exp: Math.floor(now / 1000) + 3600,
+    });
+    pushDiscovery(queue);
+    queue.push(
+      () => jsonResponse({ access_token: 'taa-access-1', refresh_token: 'idm-refresh-1' }),
+      () => jsonResponse({ accessToken: yoAccess, refreshToken: 'yo-refresh-1' }),
+    );
+    const { client, saved } = createClient(queue, {
+      loadSession: async () => ({ email: 'MagentaTV', refreshToken: 'idm-refresh-0', kind: 'magenta2' }),
+    });
+    expect(await client.loginWithStoredSession()).toBe(true);
+    expect(saved.at(-1)).toMatchObject({ refreshToken: 'idm-refresh-1' });
+
+    now += 3_700_000;
+    const personaJwt2 = makeJwt({ exp: Math.floor(now / 1000) + 7200 });
+    const yoAccess2 = makeJwt({
+      dc_cts_persona_token: personaJwt2,
+      dc_cts_account_uri: 'http://access.auth.theplatform.com/data/Account/2709353023',
+      exp: Math.floor(now / 1000) + 7200,
+    });
+    queue.push(
+      (call) => {
+        const form = new URLSearchParams(call.body);
+        expect(form.get('refresh_token')).toBe('idm-refresh-1');
+        return jsonResponse({ access_token: 'taa-access-2', refresh_token: 'idm-refresh-2' });
+      },
+      (call) => {
+        expect(JSON.parse(call.body).accessToken).toBe('taa-access-2');
+        return jsonResponse({ accessToken: yoAccess2, refreshToken: 'yo-refresh-2' });
+      },
+    );
+    await Promise.all([client.ensureSessionFresh(), client.ensureSessionFresh()]);
+    expect(client.isAuthenticated()).toBe(true);
+    expect(saved.at(-1)).toMatchObject({ refreshToken: 'idm-refresh-2', yoRefreshToken: 'yo-refresh-2' });
+  });
+
+  it('meldet eine abgelaufene Sitzung als AUTH_EXPIRED und löscht die gespeicherte Sitzung', async () => {
+    let now = 1_800_000_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const queue: Handler[] = [];
+    const personaJwt = makeJwt({ exp: Math.floor(now / 1000) + 3600 });
+    const yoAccess = makeJwt({
+      dc_cts_persona_token: personaJwt,
+      dc_cts_account_uri: 'http://access.auth.theplatform.com/data/Account/2709353023',
+      exp: Math.floor(now / 1000) + 3600,
+    });
+    pushDiscovery(queue);
+    queue.push(
+      () => jsonResponse({ access_token: 'taa-access-1', refresh_token: 'idm-refresh-1' }),
+      () => jsonResponse({ accessToken: yoAccess, refreshToken: 'yo-refresh-1' }),
+    );
+    const { client, saved } = createClient(queue, {
+      loadSession: async () => ({ email: 'MagentaTV', refreshToken: 'idm-refresh-0', kind: 'magenta2' }),
+    });
+    expect(await client.loginWithStoredSession()).toBe(true);
+
+    now += 3_700_000;
+    queue.push(() => jsonResponse({ error: 'invalid_grant', error_description: 'Invalid refresh_token' }, 400));
+    await expect(client.ensureSessionFresh()).rejects.toMatchObject({ code: 'AUTH_EXPIRED', status: 401 });
+    expect(client.isAuthenticated()).toBe(false);
+    expect(saved.at(-1)).toBeNull();
+  });
 });

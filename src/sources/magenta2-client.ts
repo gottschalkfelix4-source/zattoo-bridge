@@ -22,6 +22,8 @@ const UA_PLAIN = `Dalvik/2.1.0 (Linux; U; Android 11; ${ANDROID_DEVICE_NAME} Bui
 const UA_SUBSCRIBER = `Dalvik/2.1.0 (Linux; U; Android 11; ${ANDROID_DEVICE_NAME} Build/${ANDROID_BUILD_ID}) ((2.00T_ATV::${ANDROID_APP_VERSION}::${ANDROID_BUILD_FLAVOR}::${SUBSCRIBER_TYPE}))`;
 const UA_SCHEDULE = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const UA_SSO = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+const AUTH_EXPIRY_MARGIN_SECONDS = 300;
+const AUTH_PROACTIVE_REFRESH_MS = 6 * 60 * 60_000;
 
 const DEFAULT_QUERY_URL = 'https://prod.dcm.telekom-dienste.de/v1/settings/{configGroupId}/manifest';
 const DEFAULT_TAA_URL = 'https://gateway-de-proxy.tv.yo-digital.com/de-idm/P/onboarding/login';
@@ -253,6 +255,8 @@ export class Magenta2Client {
   private channels = new Map<string, Magenta2Channel>();
   private deviceLogin: DeviceLoginState | null = null;
   private polling = false;
+  private authPromise: Promise<Magenta2Tokens> | null = null;
+  private lastAuthAt = 0;
 
   constructor(options: {
     logger: Logger;
@@ -281,6 +285,8 @@ export class Magenta2Client {
     this.channels.clear();
     this.deviceLogin = null;
     this.polling = false;
+    this.authPromise = null;
+    this.lastAuthAt = 0;
     if (this.saveSession) await this.saveSession(null).catch(() => undefined);
   }
 
@@ -557,6 +563,18 @@ export class Magenta2Client {
   private async completeFromIdmRefresh(idmRefreshToken: string, signal?: AbortSignal): Promise<void> {
     const config = await this.ensureConfig(signal);
     const taa = await this.exchangeRefreshToken(idmRefreshToken, 'taa', signal);
+    if (this.tokens) this.tokens.idmRefresh = taa.refreshToken;
+    if (taa.refreshToken !== idmRefreshToken && this.saveSession) {
+      // Rotiertes Refresh-Token sofort sichern, falls der weitere Token-Schritt temporär fehlschlägt.
+      await this.saveSession({
+        email: 'MagentaTV',
+        refreshToken: taa.refreshToken,
+        kind: 'magenta2',
+        deviceId: this.deviceId,
+        sessionId: this.sessionId,
+        yoRefreshToken: this.tokens?.yoRefresh,
+      }).catch(() => this.logger.warn('magenta2', 'MagentaTV-Sitzung konnte nicht gespeichert werden.'));
+    }
     const yo = await this.requestYoDigital(taa.accessToken, signal);
     const persona = composePersonaToken(yo.accessToken, config.accountUri);
     this.tokens = {
@@ -568,6 +586,7 @@ export class Magenta2Client {
       personaExpiresAt: persona.expiresAt,
       accountUri: persona.accountUri,
     };
+    this.lastAuthAt = Date.now();
     await this.saveStoredSession();
   }
 
@@ -578,6 +597,7 @@ export class Magenta2Client {
     if (stored.deviceId) this.deviceId = stored.deviceId;
     if (stored.sessionId) this.sessionId = stored.sessionId;
     this.config = null;
+    this.tokens = null;
     try {
       await this.completeFromIdmRefresh(stored.refreshToken, signal);
       this.logger.info('magenta2', 'Anmeldung über gespeicherte MagentaTV-Sitzung erfolgreich.');
@@ -586,24 +606,53 @@ export class Magenta2Client {
       if ((error as { code?: string }).code === 'REFRESH_REJECTED') {
         this.logger.info('magenta2', 'Gespeicherte Sitzung abgelaufen; neuer Geräte-Login erforderlich.');
         if (this.saveSession) await this.saveSession(null).catch(() => undefined);
-        return false;
+        throw new AppError('AUTH_EXPIRED', 'Die MagentaTV-Sitzung ist abgelaufen. Bitte in den Einstellungen neu per Telekom-Gerätecode anmelden.', 401);
       }
       throw error;
     }
   }
 
-  private async ensureAuthenticated(signal?: AbortSignal): Promise<Magenta2Tokens> {
-    if (this.tokens && Date.now() / 1000 < this.tokens.personaExpiresAt - 60) {
-      return this.tokens;
-    }
-    if (this.tokens?.idmRefresh) {
-      await this.completeFromIdmRefresh(this.tokens.idmRefresh, signal);
-      return this.tokens!;
-    }
-    if (await this.loginWithStoredSession(signal)) {
-      return this.tokens!;
+  private async refreshAuthenticated(signal?: AbortSignal): Promise<Magenta2Tokens> {
+    const refreshToken = this.tokens?.idmRefresh;
+    try {
+      if (refreshToken) {
+        await this.completeFromIdmRefresh(refreshToken, signal);
+        this.logger.info('magenta2', 'MagentaTV-Sitzung erneuert.');
+        return this.tokens!;
+      }
+      if (await this.loginWithStoredSession(signal)) return this.tokens!;
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code === 'REFRESH_REJECTED' || code === 'AUTH_EXPIRED') {
+        this.tokens = null;
+        if (this.saveSession) await this.saveSession(null).catch(() => undefined);
+        throw new AppError('AUTH_EXPIRED', 'Die MagentaTV-Sitzung ist abgelaufen. Bitte in den Einstellungen neu per Telekom-Gerätecode anmelden.', 401);
+      }
+      throw error;
     }
     throw new AppError('NOT_CONNECTED', 'MagentaTV ist nicht angemeldet. Bitte per Telekom-Gerätecode anmelden.', 409);
+  }
+
+  private async ensureAuthenticated(signal?: AbortSignal, forceRefresh = false): Promise<Magenta2Tokens> {
+    if (!forceRefresh && this.tokens && Date.now() / 1000 < this.tokens.personaExpiresAt - AUTH_EXPIRY_MARGIN_SECONDS) {
+      return this.tokens;
+    }
+    if (!this.authPromise) {
+      this.authPromise = this.refreshAuthenticated(signal).finally(() => {
+        this.authPromise = null;
+      });
+    }
+    return this.authPromise;
+  }
+
+  /** Hält die Sitzung im Hintergrund frisch und erneuert sie rechtzeitig vor Ablauf. */
+  async ensureSessionFresh(signal?: AbortSignal): Promise<void> {
+    const now = Date.now();
+    const expiresSoon = !this.tokens || now / 1000 >= this.tokens.personaExpiresAt - AUTH_EXPIRY_MARGIN_SECONDS;
+    const stale = now - this.lastAuthAt >= AUTH_PROACTIVE_REFRESH_MS;
+    if (expiresSoon || stale) {
+      await this.ensureAuthenticated(signal, true);
+    }
   }
 
   async startDeviceLogin(signal?: AbortSignal): Promise<Magenta2DeviceLoginInfo> {

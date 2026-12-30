@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Credentials } from '../domain/types.js';
+import { writeFileAtomic } from '../util/fs.js';
 
 const AAD = Buffer.from('zattoo-hdhomerun-bridge/credentials/v1', 'utf8');
 
@@ -189,8 +190,7 @@ export class MagentaSessionStore {
       await this.clear();
       return;
     }
-    await mkdir(path.dirname(this.filePath), { recursive: true });
-    await writeFile(this.filePath, `${this.box.encrypt(session)}\n`, { mode: 0o600 });
+    await writeFileAtomic(this.filePath, `${this.box.encrypt(session)}\n`);
     await chmod(this.filePath, 0o600).catch(() => undefined);
   }
 
