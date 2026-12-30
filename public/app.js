@@ -707,7 +707,7 @@
                 <div class="form-grid">
                   <div class="form-row"><label for="zattoo-email">E-Mail oder Benutzername</label><input class="input" id="zattoo-email" name="email" type="text" autocomplete="username" spellcheck="false" placeholder="name@beispiel.de" required></div>
                   <div class="form-row"><label for="zattoo-password">Passwort</label><input class="input" id="zattoo-password" name="password" type="password" autocomplete="current-password" placeholder="Passwort eingeben" required></div>
-                  <div class="form-row" id="zattoo-otp-row" hidden><label for="zattoo-otp">Bestätigungscode (SMS)</label><input class="input" id="zattoo-otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" spellcheck="false" placeholder="Code aus der SMS eingeben"><p class="field-hint">Der Code wird nicht gespeichert. Falls keine SMS angekommen ist, „Verbindung testen“ klicken, um einen neuen Code zu senden.</p></div>
+                  <div class="form-row" id="zattoo-otp-row" hidden><label for="zattoo-otp">Bestätigungscode (SMS)</label><input class="input" id="zattoo-otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" spellcheck="false" placeholder="Code aus der SMS eingeben"><p class="field-hint">Nur ausfüllen, wenn Telekom nach dem Absenden einen Code per SMS schickt. Der Code wird nicht gespeichert. Bei „Gesperrte Merkmale“ bitte bis zu 24 Stunden warten.</p></div>
                 </div>
                 <p class="field-hint" id="zattoo-hint" style="margin-top:10px">Das Passwort wird nie an den Browser zurückgegeben und verschlüsselt auf diesem Gerät gespeichert.</p>
                 <div class="account-actions">
@@ -1525,7 +1525,7 @@
     const otpInput = document.getElementById('zattoo-otp');
     if (connection.state === 'connected') state.settings.otpRequired = false;
     const needsOtp = connection.state !== 'connected' && (state.settings.otpRequired || connection.lastErrorCode === 'OTP_REQUIRED');
-    if (otpRow) otpRow.hidden = !(isMagenta && needsOtp);
+    if (otpRow) otpRow.hidden = !(isMagenta && connection.state !== 'connected');
     if (otpInput) otpInput.disabled = busy;
     let stateClass = '';
     let stateMarkup = '';
