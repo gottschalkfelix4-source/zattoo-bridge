@@ -316,9 +316,15 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
   });
 
   // XMLTV / M3U für Medienserver
-  const sendXml = (_req: Request, res: Response): void => {
+  const sendXml = (req: Request, res: Response): void => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Vary', 'Accept-Encoding');
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    if (req.acceptsEncodings('gzip') === 'gzip' || /\bgzip\b/i.test(String(req.headers['accept-encoding'] ?? ''))) {
+      res.setHeader('Content-Encoding', 'gzip');
+      res.send(epg.getXmltvGzip());
+      return;
+    }
     res.send(epg.getXmltv());
   };
   app.get(['/epg.xml', '/xmltv.xml', '/guide.xml'], sendXml);
