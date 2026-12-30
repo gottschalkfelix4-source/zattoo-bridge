@@ -213,7 +213,7 @@ export class MagentaAdapter implements SourceAdapter {
           groupName: 'MagentaTV',
           order: index,
           qualities: [{
-            level: 'hd',
+            level: channel.level,
             title: channel.title,
             availability: 'available',
             drmRequired: true,

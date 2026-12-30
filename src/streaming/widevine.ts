@@ -69,7 +69,7 @@ export class WidevineService {
     return { ...stream, decryptionKeys: keys };
   }
 
-  private async fetchPssh(stream: ResolvedStream, signal?: AbortSignal): Promise<string> {
+  private async fetchPssh(stream: ResolvedStream, signal?: AbortSignal): Promise<{ pssh: string | null; keyIds: string[] }> {
     let response: Response;
     try {
       response = await fetch(stream.url, {
@@ -86,19 +86,89 @@ export class WidevineService {
     const mpd = await response.text();
     const match = /<cenc:pssh[^>]*>\s*([^<\s]+)\s*<\/cenc:pssh>/i.exec(mpd)
       ?? /<(?:[a-z0-9]+:)?pssh[^>]*>\s*([^<\s]+)\s*<\/(?:[a-z0-9]+:)?pssh>/i.exec(mpd);
-    if (!match?.[1]) {
-      throw new AppError('WIDEVINE_MANIFEST_FAILED', 'Im DASH-Manifest wurde kein Widevine-PSSH gefunden.', 502);
+    if (match?.[1]) {
+      return { pssh: match[1], keyIds: [] };
     }
-    return match[1];
+    const keyIds = new Set<string>();
+    for (const kidMatch of mpd.matchAll(/\bdefault_KID\s*=\s*["']([0-9a-fA-F-]{32,36})["']/g)) {
+      const kid = kidMatch[1]!.replace(/-/g, '').toLowerCase();
+      if (/^[0-9a-f]{32}$/.test(kid)) keyIds.add(kid);
+    }
+    for (const kidMatch of mpd.matchAll(/<(?:[a-z0-9]+:)?default_KID[^>]*>\s*([0-9a-fA-F-]{32,36})\s*<\/(?:[a-z0-9]+:)?default_KID>/g)) {
+      const kid = kidMatch[1]!.replace(/-/g, '').toLowerCase();
+      if (/^[0-9a-f]{32}$/.test(kid)) keyIds.add(kid);
+    }
+    if (keyIds.size === 0) {
+      const pssh = await this.fetchPsshFromInitSegment(mpd, response.url || stream.url, stream.headers, signal);
+      if (pssh) return { pssh, keyIds: [] };
+      throw new AppError('WIDEVINE_MANIFEST_FAILED', 'Im DASH-Manifest wurde kein Widevine-PSSH und keine KID gefunden.', 502);
+    }
+    return { pssh: null, keyIds: [...keyIds] };
   }
 
-  private async fetchKeys(licenseUrl: string, stream: ResolvedStream, pssh: string, signal?: AbortSignal): Promise<DecryptionKey[]> {
+  private async fetchPsshFromInitSegment(
+    mpd: string,
+    mpdUrl: string,
+    headers: Record<string, string>,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
+    // Manche Packager (z. B. Broadpeak) legen die PSSH-Box nur im MP4-Init-Segment ab.
+    const adaptation = /<AdaptationSet\b[\s\S]*?<\/AdaptationSet>/i.exec(mpd)?.[0];
+    if (!adaptation) return null;
+    const initTemplate = /<SegmentTemplate\b[^>]*\binitialization=["']([^"']+)["']/i.exec(adaptation)?.[1];
+    const representationId = /<Representation\b[^>]*\bid=["']([^"']+)["']/i.exec(adaptation)?.[1];
+    if (!initTemplate || !representationId) return null;
+    const baseUrl = /<BaseURL>([^<]+)<\/BaseURL>/i.exec(adaptation)?.[1]
+      ?? /<BaseURL>([^<]+)<\/BaseURL>/i.exec(mpd)?.[1]
+      ?? '';
+    const initTemplateUrl = initTemplate.replace(/\$RepresentationID\$/g, representationId);
+    let initUrl: string;
+    try {
+      initUrl = new URL(`${baseUrl}${initTemplateUrl}`, mpdUrl).toString();
+    } catch {
+      return null;
+    }
+    let initResponse: Response;
+    try {
+      initResponse = await fetch(initUrl, {
+        headers: { ...headers, Accept: '*/*' },
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000),
+      });
+    } catch {
+      return null;
+    }
+    if (!initResponse.ok) return null;
+    const buffer = Buffer.from(await initResponse.arrayBuffer());
+    const text = buffer.toString('latin1');
+    let searchFrom = 0;
+    while (searchFrom < text.length) {
+      const index = text.indexOf('pssh', searchFrom);
+      if (index < 0) break;
+      searchFrom = index + 4;
+      const boxStart = index - 4;
+      if (boxStart < 0 || boxStart + 32 > buffer.length) continue;
+      const boxSize = buffer.readUInt32BE(boxStart);
+      if (boxSize < 32 || boxStart + boxSize > buffer.length) continue;
+      const systemId = buffer.subarray(index + 8, index + 24).toString('hex');
+      if (systemId !== 'edef8ba979d64acea3c827dcd51d21ed') continue;
+      return buffer.subarray(boxStart, boxStart + boxSize).toString('base64');
+    }
+    return null;
+  }
+
+  private async fetchKeys(
+    licenseUrl: string,
+    stream: ResolvedStream,
+    psshInfo: { pssh: string | null; keyIds: string[] },
+    signal?: AbortSignal,
+  ): Promise<DecryptionKey[]> {
     const referer = stream.headers.Referer ?? stream.headers.referer;
     const userAgent = stream.headers['User-Agent'] ?? stream.headers['user-agent'];
     const payload = JSON.stringify({
       device: this.devicePath,
       licenseUrl,
-      pssh,
+      pssh: psshInfo.pssh ?? undefined,
+      keyIds: psshInfo.keyIds,
       headers: stream.headers,
       userAgent,
       referer,

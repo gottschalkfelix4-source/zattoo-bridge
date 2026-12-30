@@ -56,6 +56,7 @@ export interface Magenta2Channel {
   mpdUrl: string;
   releasePid: string;
   order: number;
+  level: 'uhd' | 'hd' | 'sd';
 }
 
 interface HttpResult {
@@ -806,6 +807,7 @@ export class Magenta2Client {
         mpdUrl,
         releasePid,
         order,
+        level: 'hd',
       });
     }
     return channels;
@@ -814,8 +816,8 @@ export class Magenta2Client {
   private async fetchStationMetadata(
     config: Magenta2Config,
     signal?: AbortSignal,
-  ): Promise<Record<string, { title: string; logoUrl: string | null; channelNumber: number | null; specialRightsProfile: string | null }>> {
-    const metadata: Record<string, { title: string; logoUrl: string | null; channelNumber: number | null; specialRightsProfile: string | null }> = {};
+  ): Promise<Record<string, { title: string; logoUrl: string | null; channelNumber: number | null; quality: string | null; specialRightsProfile: string | null }>> {
+    const metadata: Record<string, { title: string; logoUrl: string | null; channelNumber: number | null; quality: string | null; specialRightsProfile: string | null }> = {};
     const pageSize = 1000;
     for (let page = 0; page < 5; page += 1) {
       const start = 1 + page * pageSize;
@@ -848,12 +850,13 @@ export class Magenta2Client {
         const logoUrl = cleanString(asRecord(thumbnails?.stationLogo)?.url)
           ?? cleanString(asRecord(thumbnails?.stationLogoColored)?.url)
           ?? null;
-        const channelNumberRaw = stationInfo['dt$displayChannelNumber'] ?? record['dt$displayChannelNumber'] ?? record.channelNumber;
+        const channelNumberRaw = stationInfo['dt$displayChannelNumber'] ?? record['dt$displayChannelNumber'];
         const channelNumber = Number(channelNumberRaw);
         metadata[stationId] = {
           title,
           logoUrl,
           channelNumber: Number.isFinite(channelNumber) ? channelNumber : null,
+          quality: cleanString(stationInfo['dt$quality']),
           specialRightsProfile: parseStationSpecialRights(stationInfo),
         };
       }
@@ -877,20 +880,40 @@ export class Magenta2Client {
       feedChannels = await this.fetchEntitledChannels(config, [], signal);
     }
     const metadata = await this.fetchStationMetadata(config, signal);
-    const merged: Magenta2Channel[] = [];
+    const qualityRank = (quality: string | null | undefined): number => {
+      const value = (quality ?? '').toUpperCase();
+      return value === 'UHD' ? 3 : value === 'HD' ? 2 : value === 'SD' ? 1 : 0;
+    };
+    const byKey = new Map<string, Magenta2Channel>();
     for (const channel of feedChannels) {
       const meta = metadata[channel.cid];
       if (meta?.specialRightsProfile) {
         const rule = config.specialRights[meta.specialRightsProfile];
         if (rule && !rule.liveTv) continue;
       }
-      merged.push({
+      const title = meta?.title ?? channel.title;
+      const quality = meta?.quality ?? null;
+      const level: Magenta2Channel['level'] = quality?.toUpperCase() === 'UHD'
+        ? 'uhd'
+        : quality?.toUpperCase() === 'SD'
+          ? 'sd'
+          : 'hd';
+      const candidate: Magenta2Channel = {
         ...channel,
-        title: meta?.title ?? channel.title,
+        title,
         logoUrl: meta?.logoUrl ?? null,
         order: meta?.channelNumber ?? channel.order,
-      });
+        level,
+      };
+      const key = meta?.channelNumber != null ? `n:${meta.channelNumber}` : `t:${title.toLowerCase()}`;
+      const existing = byKey.get(key);
+      if (existing) {
+        if (qualityRank(quality) > qualityRank(existing.level)) byKey.set(key, candidate);
+        continue;
+      }
+      byKey.set(key, candidate);
     }
+    const merged = [...byKey.values()];
     merged.sort((a, b) => a.order - b.order || a.title.localeCompare(b.title, 'de'));
     this.channels = new Map(merged.map((channel) => [channel.cid, channel]));
     this.logger.info('magenta2', `${merged.length} Sender geladen.`);

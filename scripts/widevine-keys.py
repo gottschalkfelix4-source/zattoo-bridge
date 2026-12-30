@@ -25,6 +25,7 @@ def main():
         from pywidevine.cdm import Cdm
         from pywidevine.device import Device
         from pywidevine.pssh import PSSH
+        from uuid import UUID
     except Exception as exc:
         return fail(f"pywidevine_missing: {type(exc).__name__}")
 
@@ -37,7 +38,18 @@ def main():
 
     try:
         try:
-            challenge = cdm.get_license_challenge(session_id, PSSH(request["pssh"]))
+            pssh_value = request.get("pssh")
+            key_ids = request.get("keyIds") if isinstance(request.get("keyIds"), list) else []
+            if pssh_value:
+                pssh_box = PSSH(pssh_value)
+            elif key_ids:
+                pssh_box = PSSH.new(
+                    system_id=UUID("edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"),
+                    key_ids=[str(kid) for kid in key_ids],
+                )
+            else:
+                return fail("no_pssh_or_kid")
+            challenge = cdm.get_license_challenge(session_id, pssh_box)
         except Exception as exc:
             return fail(f"challenge_error: {type(exc).__name__}")
 
