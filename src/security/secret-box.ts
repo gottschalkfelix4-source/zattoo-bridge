@@ -156,6 +156,10 @@ export class CredentialStore {
 export interface StoredMagentaSession {
   email: string;
   refreshToken: string;
+  kind?: string;
+  deviceId?: string;
+  sessionId?: string;
+  yoRefreshToken?: string;
 }
 
 /** Speichert das MagentaTV-Refresh-Token verschlüsselt, damit Neustarts keinen SMS-Code benötigen. */

@@ -7,6 +7,7 @@ import type { CredentialStore } from '../security/secret-box.js';
 import type { ChannelsService } from '../services/channels-service.js';
 import type { EpgService } from '../services/epg-service.js';
 import type { SourceAdapter } from '../sources/types.js';
+import type { MagentaAdapter } from '../sources/magenta-adapter.js';
 import type { FfmpegRunner } from '../streaming/ffmpeg.js';
 import type { TunerManager } from '../streaming/tuners.js';
 import type { Logger } from '../util/logger.js';
@@ -85,6 +86,7 @@ function sanitizedSettings(config: Readonly<ReturnType<ConfigStore['get']>>): Re
 
 export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
   const { configStore, credentials, adapter, channels, epg, tuners, ffmpeg, runtime, logger, sourceKind } = deps;
+  const magentaAdapter = sourceKind === 'magenta' ? (adapter as MagentaAdapter) : null;
   const startedAt = new Date().toISOString();
 
   app.get('/healthz', (_req, res) => {
@@ -107,6 +109,7 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
       },
       connection: adapter.getStatus(),
       credentials: await credentials.info(),
+      ...(magentaAdapter ? { deviceLogin: magentaAdapter.getDeviceLoginInfo() } : {}),
       channels: channels.getStats(),
       epg: epg.getMeta(),
       tuners: { ...tunerSummary, items: tuners.list() },
@@ -249,6 +252,24 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
       epg: epg.getMeta(),
     });
   }));
+
+  if (magentaAdapter) {
+    app.post('/api/connection/device/start', wrap(async (_req, res) => {
+      const info = await magentaAdapter.startDeviceLogin();
+      res.json({ ok: true, deviceLogin: info, connection: adapter.getStatus() });
+    }));
+
+    app.get('/api/connection/device/status', wrap(async (_req, res) => {
+      const info = await magentaAdapter.pollDeviceLogin();
+      if (info.status === 'completed') runtime.kickSync();
+      res.json({ deviceLogin: info, connection: adapter.getStatus() });
+    }));
+
+    app.post('/api/connection/device/cancel', wrap(async (_req, res) => {
+      const info = magentaAdapter.cancelDeviceLogin();
+      res.json({ ok: true, deviceLogin: info, connection: adapter.getStatus() });
+    }));
+  }
 
   app.post('/api/connection/test', wrap(async (req, res) => {
     if (sourceKind === 'demo') {

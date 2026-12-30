@@ -1,5 +1,4 @@
 import type {
-  Credentials,
   ProviderStatus,
   RawChannelCatalog,
   RawProgram,
@@ -8,23 +7,26 @@ import type {
 import { AppError } from '../errors.js';
 import type { WidevineService } from '../streaming/widevine.js';
 import type { Logger } from '../util/logger.js';
-import { MagentaClient, type MagentaSessionSnapshot } from './magenta-client.js';
+import {
+  Magenta2Client,
+  type Magenta2DeviceLoginInfo,
+  type Magenta2SessionSnapshot,
+} from './magenta2-client.js';
 import type { ConnectOptions, SourceAdapter, StreamRequest } from './types.js';
 
 export interface MagentaAdapterOptions {
-  getCredentials: () => Promise<Credentials | null>;
   logger: Logger;
   widevine?: WidevineService;
-  createClient?: () => MagentaClient;
-  loadSession?: () => Promise<MagentaSessionSnapshot | null>;
-  saveSession?: (session: MagentaSessionSnapshot | null) => Promise<void>;
+  createClient?: () => Magenta2Client;
+  loadSession?: () => Promise<Magenta2SessionSnapshot | null>;
+  saveSession?: (session: Magenta2SessionSnapshot | null) => Promise<void>;
 }
 
-function baseStatus(): ProviderStatus {
+function baseStatus(message = 'Noch keine MagentaTV-Anmeldung. Bitte per Telekom-Gerätecode anmelden.'): ProviderStatus {
   return {
     kind: 'magenta',
     state: 'unconfigured',
-    message: 'Noch keine MagentaTV-Zugangsdaten hinterlegt.',
+    message,
     accountLabel: null,
     country: 'DE',
     serviceCountry: 'DE',
@@ -36,23 +38,21 @@ function baseStatus(): ProviderStatus {
   };
 }
 
-/** Verbindet die Bridge mit MagentaTV (klassische OTT-API). */
+/** Verbindet die Bridge mit MagentaTV 2.0 (Geräte-Login + Persona-API). */
 export class MagentaAdapter implements SourceAdapter {
   readonly kind = 'magenta' as const;
   private readonly logger: Logger;
-  private readonly getCredentials: () => Promise<Credentials | null>;
   private readonly widevine?: WidevineService;
-  private readonly client: MagentaClient;
+  private readonly client: Magenta2Client;
   private status: ProviderStatus = baseStatus();
   private connectPromise: Promise<void> | null = null;
 
   constructor(options: MagentaAdapterOptions) {
     this.logger = options.logger;
-    this.getCredentials = options.getCredentials;
     this.widevine = options.widevine;
     this.client = options.createClient
       ? options.createClient()
-      : new MagentaClient({
+      : new Magenta2Client({
           logger: options.logger,
           loadSession: options.loadSession,
           saveSession: options.saveSession,
@@ -63,76 +63,138 @@ export class MagentaAdapter implements SourceAdapter {
     return { ...this.status, capabilities: { ...this.status.capabilities } };
   }
 
+  private applyConnected(): void {
+    this.status = {
+      kind: 'magenta',
+      state: 'connected',
+      message: 'Mit MagentaTV verbunden.',
+      accountLabel: 'MagentaTV',
+      country: 'DE',
+      serviceCountry: 'DE',
+      authenticated: true,
+      lastError: null,
+      lastErrorCode: null,
+      lastConnectedAt: new Date().toISOString(),
+      capabilities: { replay: false, recording: false },
+    };
+  }
+
+  private applyError(error: unknown): void {
+    const code = error instanceof AppError ? error.code : 'CONNECTION_FAILED';
+    const message = error instanceof AppError ? error.message : 'Verbindung zu MagentaTV fehlgeschlagen.';
+    this.status = {
+      ...this.status,
+      state: 'error',
+      message,
+      authenticated: false,
+      lastError: message,
+      lastErrorCode: code,
+      accountLabel: null,
+      capabilities: { replay: false, recording: false },
+    };
+    this.logger.warn('magenta2', `Verbindung fehlgeschlagen [${code}]: ${message}`);
+  }
+
   async init(): Promise<void> {
     try {
-      const credentials = await this.getCredentials();
-      if (!credentials) {
+      if (await this.client.loginWithStoredSession()) {
+        this.applyConnected();
+      } else {
         this.status = baseStatus();
-        return;
       }
-      await this.connect();
-    } catch {
-      // Fehlerstatus wurde bereits gesetzt.
+    } catch (error) {
+      this.applyError(error);
     }
   }
 
-  async connect(options?: ConnectOptions): Promise<void> {
+  async connect(_options?: ConnectOptions): Promise<void> {
+    if (this.status.state === 'connected' && this.client.isAuthenticated()) return;
     if (this.connectPromise) return this.connectPromise;
-    this.connectPromise = this.doConnect(options).finally(() => {
+    this.connectPromise = this.doConnect().finally(() => {
       this.connectPromise = null;
     });
     return this.connectPromise;
   }
 
-  private async doConnect(options?: ConnectOptions): Promise<void> {
-    const credentials = await this.getCredentials();
-    if (!credentials) {
-      this.status = baseStatus();
-      throw new AppError('NO_CREDENTIALS', 'Es sind keine MagentaTV-Zugangsdaten hinterlegt.', 400);
-    }
+  private async doConnect(): Promise<void> {
     this.status = {
       ...this.status,
       state: 'connecting',
-      message: 'Anmeldung bei MagentaTV läuft …',
+      message: 'MagentaTV-Sitzung wird wiederhergestellt …',
       lastError: null,
       lastErrorCode: null,
     };
     try {
-      await this.client.login(credentials, { otp: options?.otp });
-      this.status = {
-        kind: 'magenta',
-        state: 'connected',
-        message: 'Mit MagentaTV verbunden.',
-        accountLabel: credentials.email,
-        country: 'DE',
-        serviceCountry: 'DE',
-        authenticated: true,
-        lastError: null,
-        lastErrorCode: null,
-        lastConnectedAt: new Date().toISOString(),
-        capabilities: { replay: false, recording: false },
-      };
+      const restored = await this.client.loginWithStoredSession();
+      if (!restored) {
+        throw new AppError('NO_CREDENTIALS', 'Es ist keine MagentaTV-Sitzung gespeichert. Bitte per Telekom-Gerätecode anmelden.', 400);
+      }
+      this.applyConnected();
     } catch (error) {
-      const code = error instanceof AppError ? error.code : 'CONNECTION_FAILED';
-      const message = error instanceof AppError ? error.message : 'Verbindung zu MagentaTV fehlgeschlagen.';
-      this.status = {
-        ...this.status,
-        state: 'error',
-        message,
-        authenticated: false,
-        lastError: message,
-        lastErrorCode: code,
-        accountLabel: null,
-        capabilities: { replay: false, recording: false },
-      };
-      this.logger.warn('magenta', `Verbindung fehlgeschlagen [${code}]: ${message}`);
+      this.applyError(error);
       throw error;
     }
   }
 
+  getDeviceLoginInfo(): Magenta2DeviceLoginInfo {
+    return this.client.getDeviceLoginInfo();
+  }
+
+  async startDeviceLogin(): Promise<Magenta2DeviceLoginInfo> {
+    const info = await this.client.startDeviceLogin();
+    if (info.status === 'pending') {
+      this.status = {
+        ...this.status,
+        state: 'connecting',
+        message: 'Warte auf Bestätigung im Telekom-Login …',
+        authenticated: false,
+        lastError: null,
+        lastErrorCode: null,
+        accountLabel: null,
+      };
+    }
+    return info;
+  }
+
+  cancelDeviceLogin(): Magenta2DeviceLoginInfo {
+    const info = this.client.cancelDeviceLogin();
+    if (this.status.state !== 'connected') {
+      this.status = baseStatus('Anmeldung abgebrochen.');
+    }
+    return info;
+  }
+
+  async pollDeviceLogin(): Promise<Magenta2DeviceLoginInfo> {
+    let info = this.client.getDeviceLoginInfo();
+    if (info.status === 'pending') {
+      info = await this.client.pollDeviceLogin();
+    }
+    if (info.status === 'completed') {
+      this.applyConnected();
+      return info;
+    }
+    if (info.status === 'pending') {
+      this.status = {
+        ...this.status,
+        state: 'connecting',
+        message: 'Warte auf Bestätigung im Telekom-Login …',
+        authenticated: false,
+        lastError: null,
+        lastErrorCode: null,
+      };
+      return info;
+    }
+    if (info.status === 'expired') {
+      this.applyError(new AppError('AUTH_TIMEOUT', info.message ?? 'Der Login-Code ist abgelaufen.', 401));
+    } else if (info.status === 'error') {
+      this.applyError(new AppError('AUTH_FAILED', info.message ?? 'MagentaTV-Anmeldung fehlgeschlagen.', 401));
+    }
+    return info;
+  }
+
   async disconnect(): Promise<void> {
     await this.client.reset();
-    this.status = { ...baseStatus(), message: 'Von MagentaTV abgemeldet.' };
+    this.status = baseStatus('Von MagentaTV abgemeldet.');
   }
 
   async fetchChannels(): Promise<RawChannelCatalog> {
@@ -151,7 +213,7 @@ export class MagentaAdapter implements SourceAdapter {
           groupName: 'MagentaTV',
           order: index,
           qualities: [{
-            level: channel.level,
+            level: 'hd',
             title: channel.title,
             availability: 'available',
             drmRequired: true,
@@ -162,7 +224,7 @@ export class MagentaAdapter implements SourceAdapter {
       };
     } catch (error) {
       if (error instanceof AppError) {
-        this.logger.warn('magenta', `Senderliste: [${error.code}] ${error.message}`);
+        this.logger.warn('magenta2', `Senderliste: [${error.code}] ${error.message}`);
         if (error.code === 'AUTH_FAILED' || error.code === 'PROTOCOL' || error.code === 'NOT_CONNECTED') {
           this.status = {
             ...this.status,
@@ -183,7 +245,7 @@ export class MagentaAdapter implements SourceAdapter {
       return await this.client.fetchGuide(start, end);
     } catch (error) {
       if (error instanceof AppError) {
-        this.logger.warn('magenta', `EPG: [${error.code}] ${error.message}`);
+        this.logger.warn('magenta2', `EPG: [${error.code}] ${error.message}`);
       }
       throw error;
     }
@@ -194,7 +256,7 @@ export class MagentaAdapter implements SourceAdapter {
       throw new AppError('WIDEVINE_NOT_CONFIGURED', 'Widevine ist nicht eingerichtet.', 503);
     }
     try {
-      const stream = this.client.resolveStream(request.channelId, request.quality);
+      const stream = await this.client.resolveStream(request.channelId, signal);
       const resolved: ResolvedStream = {
         url: stream.url,
         streamType: 'dash_widevine',
@@ -205,7 +267,7 @@ export class MagentaAdapter implements SourceAdapter {
       return await this.widevine.decrypt(resolved, signal);
     } catch (error) {
       if (error instanceof AppError) {
-        this.logger.warn('magenta', `Stream-Auflösung: [${error.code}] ${error.message}`);
+        this.logger.warn('magenta2', `Stream-Auflösung: [${error.code}] ${error.message}`);
       }
       throw error;
     }

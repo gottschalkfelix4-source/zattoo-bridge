@@ -100,7 +100,6 @@ export async function createApplication(options: CreateApplicationOptions): Prom
   } else if (sourceKind === 'magenta') {
     const magentaSession = new MagentaSessionStore(dataDir, box);
     adapter = new MagentaAdapter({
-      getCredentials: () => credentials.get(),
       logger,
       widevine,
       loadSession: () => magentaSession.load(),

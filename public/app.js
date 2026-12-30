@@ -107,7 +107,7 @@
     statusError: null,
     channelFilters: { search: '', filter: 'all', group: 'all' },
     hdhr: { tunerPending: null, savingTuners: false, nameDirty: false, savingName: false },
-    settings: { dirty: false, saving: false, savedAt: 0, accountBusy: false, emailDirty: false, otpRequired: false },
+    settings: { dirty: false, saving: false, savedAt: 0, accountBusy: false, emailDirty: false, otpRequired: false, devicePollBusy: false, devicePollTimer: null },
     epgLocalBusy: false,
   };
 
@@ -703,6 +703,27 @@
             <div id="account-env-note" class="notice is-info" hidden></div>
             <div id="account-form-block">
               <div id="account-state" class="account-state"></div>
+              <div id="magenta-device-login" hidden>
+                <p class="field-hint" style="margin-top:0">Melde dich im neuen Fenster bei Telekom an und bestätige dort den angezeigten Gerätecode. Die Bridge speichert kein Passwort.</p>
+                <div id="magenta-device-idle">
+                  <button class="btn btn-primary" type="button" id="magenta-device-start" data-action="magenta-device-start">${svg('shield')} Mit Telekom-Gerätecode anmelden</button>
+                </div>
+                <div id="magenta-device-pending" hidden>
+                  <span class="form-label">Login-Code</span>
+                  <div id="magenta-device-code" style="font-size:30px;font-weight:700;letter-spacing:.22em;margin:8px 0 12px">--------</div>
+                  <p class="field-hint">Öffne <strong>telekom.de/tv-login</strong>, melde dich mit deinem Telekom-Konto an und bestätige den Code – oder nutze den Button unten.</p>
+                  <div class="account-actions">
+                    <a class="btn btn-primary" id="magenta-device-open" href="https://telekom.de/tv-login" target="_blank" rel="noopener">Bei Telekom anmelden ${svg('arrow-right')}</a>
+                    <button class="btn btn-ghost" type="button" id="magenta-device-new" data-action="magenta-device-start">Neuen Code erzeugen</button>
+                    <button class="btn btn-ghost" type="button" id="magenta-device-cancel" data-action="magenta-device-cancel">Abbrechen</button>
+                  </div>
+                  <p class="field-hint" id="magenta-device-expiry"></p>
+                </div>
+                <p class="field-hint" id="magenta-device-message"></p>
+                <div class="account-actions">
+                  <button class="btn btn-danger" type="button" id="magenta-device-logout" data-action="logout">${svg('logout')} Abmelden &amp; Daten löschen</button>
+                </div>
+              </div>
               <form id="zattoo-form" autocomplete="off" novalidate>
                 <div class="form-grid">
                   <div class="form-row"><label for="zattoo-email">E-Mail oder Benutzername</label><input class="input" id="zattoo-email" name="email" type="text" autocomplete="username" spellcheck="false" placeholder="name@beispiel.de" required></div>
@@ -1499,6 +1520,8 @@
       }
     }
 
+    const isMagenta = status.app.source === 'magenta';
+    const devicePanel = document.getElementById('magenta-device-login');
     if (demo) {
       if (demoNote) demoNote.hidden = false;
       if (envNote) envNote.hidden = true;
@@ -1507,25 +1530,26 @@
     }
     if (demoNote) demoNote.hidden = true;
 
-    if (credentials.source === 'environment') {
+    if (credentials.source === 'environment' && !isMagenta) {
       if (envNote) {
         envNote.hidden = false;
-        setHtmlCached(envNote, `${svg('info')}<span>Die Zugangsdaten für <strong>${escapeHtml(credentials.email || '')}</strong> kommen aus Umgebungsvariablen. Sie können in der Oberfläche nicht geändert oder gelöscht werden. Entferne <strong>${providerName() === 'MagentaTV' ? 'TVPROXY_MAGENTA_EMAIL' : 'TVPROXY_ZATTOO_EMAIL'}</strong> und <strong>${providerName() === 'MagentaTV' ? 'TVPROXY_MAGENTA_PASSWORD' : 'TVPROXY_ZATTOO_PASSWORD'}</strong>, um die Anmeldung hier zu verwalten.</span>`, credentials.email || '');
+        setHtmlCached(envNote, `${svg('info')}<span>Die Zugangsdaten für <strong>${escapeHtml(credentials.email || '')}</strong> kommen aus Umgebungsvariablen. Sie können in der Oberfläche nicht geändert oder gelöscht werden. Entferne <strong>TVPROXY_ZATTOO_EMAIL</strong> und <strong>TVPROXY_ZATTOO_PASSWORD</strong>, um die Anmeldung hier zu verwalten.</span>`, credentials.email || '');
       }
       formBlock.hidden = true;
       return;
     }
     if (envNote) envNote.hidden = true;
     formBlock.hidden = false;
+    if (devicePanel) devicePanel.hidden = !isMagenta;
+    if (form) form.hidden = isMagenta;
 
     fillAccountEmail(false);
     const busy = state.settings.accountBusy;
-    const isMagenta = status.app.source === 'magenta';
     const otpRow = document.getElementById('zattoo-otp-row');
     const otpInput = document.getElementById('zattoo-otp');
     if (connection.state === 'connected') state.settings.otpRequired = false;
     const needsOtp = connection.state !== 'connected' && (state.settings.otpRequired || connection.lastErrorCode === 'OTP_REQUIRED');
-    if (otpRow) otpRow.hidden = !(isMagenta && connection.state !== 'connected');
+    if (otpRow) otpRow.hidden = !(connection.state !== 'connected');
     if (otpInput) otpInput.disabled = busy;
     let stateClass = '';
     let stateMarkup = '';
@@ -1534,12 +1558,14 @@
       stateMarkup = `<span class="status-dot is-connected"></span><div><strong>Verbunden als ${escapeHtml(connection.accountLabel || credentials.email || `${providerName()}-Konto`)}</strong><p>Die Sitzung ist aktiv${connection.country ? ` · Region ${escapeHtml(connection.country)}` : ''}.</p></div>`;
     } else if (connection.state === 'connecting') {
       stateClass = 'is-warning';
-      stateMarkup = `<span class="spinner"></span><div><strong>Anmeldung läuft …</strong><p>Die ${providerName()}-Sitzung wird aufgebaut.</p></div>`;
+      stateMarkup = `<span class="spinner"></span><div><strong>Anmeldung läuft …</strong><p>${isMagenta ? 'Warte auf Bestätigung im Telekom-Login bzw. prüfe den Gerätecode.' : `Die ${providerName()}-Sitzung wird aufgebaut.`}</p></div>`;
     } else if (connection.state === 'error') {
       stateClass = 'is-error';
       stateMarkup = `<span class="status-dot is-error"></span><div><strong>Verbindung fehlgeschlagen</strong><p>${escapeHtml(connection.message || 'Bitte Zugangsdaten prüfen und erneut versuchen.')}</p></div>`;
-    } else if (credentials.configured) {
+    } else if (credentials.configured && !isMagenta) {
       stateMarkup = `<span class="status-dot is-unconfigured"></span><div><strong>Zugangsdaten gespeichert</strong><p>Die Verbindung wurde noch nicht hergestellt.</p></div>`;
+    } else if (isMagenta) {
+      stateMarkup = `<span class="status-dot"></span><div><strong>Noch nicht angemeldet</strong><p>Melde dich mit deinem Telekom-Konto per Gerätecode an, um Sender und EPG zu laden.</p></div>`;
     } else {
       stateMarkup = `<span class="status-dot"></span><div><strong>Noch keine Zugangsdaten gespeichert</strong><p>Melde dich mit deinem ${providerName()}-Konto an, um Sender und EPG zu laden.</p></div>`;
     }
@@ -1566,6 +1592,147 @@
     if (logoutBtn) logoutBtn.disabled = busy || !credentials.configured;
     if (form) form.setAttribute('aria-busy', String(busy));
     if (password) password.disabled = busy;
+    if (isMagenta) {
+      updateDeviceLoginUi(connection, status.deviceLogin, busy);
+      scheduleDevicePoll();
+    }
+  }
+
+  function updateDeviceLoginUi(connection, info, busy) {
+    const startBtn = document.getElementById('magenta-device-start');
+    const idleBox = document.getElementById('magenta-device-idle');
+    const pendingBox = document.getElementById('magenta-device-pending');
+    const codeEl = document.getElementById('magenta-device-code');
+    const openLink = document.getElementById('magenta-device-open');
+    const expiryEl = document.getElementById('magenta-device-expiry');
+    const msgEl = document.getElementById('magenta-device-message');
+    const cancelBtn = document.getElementById('magenta-device-cancel');
+    const logoutBtn = document.getElementById('magenta-device-logout');
+    const connected = connection.state === 'connected';
+    const pending = info && info.status === 'pending' && !connected;
+    const failed = info && (info.status === 'error' || info.status === 'expired');
+    if (idleBox) idleBox.hidden = connected || pending;
+    if (pendingBox) pendingBox.hidden = !pending;
+    if (startBtn) startBtn.disabled = busy || pending;
+    if (codeEl) codeEl.textContent = info?.loginCode ? info.loginCode.split('').join(' ') : '--------';
+    if (openLink) {
+      openLink.href = info?.loginUrl || 'https://telekom.de/tv-login';
+      openLink.classList.toggle('is-disabled', busy);
+    }
+    if (expiryEl) {
+      if (pending && info.expiresAt) {
+        const seconds = Math.max(0, Math.round((info.expiresAt - Date.now()) / 1000));
+        expiryEl.textContent = `Code gültig noch ca. ${Math.max(1, Math.ceil(seconds / 60))} Minute(n).`;
+      } else {
+        expiryEl.textContent = '';
+      }
+    }
+    if (cancelBtn) cancelBtn.disabled = busy;
+    if (logoutBtn) logoutBtn.disabled = busy;
+    if (msgEl) {
+      msgEl.className = failed ? 'field-hint is-error' : 'field-hint';
+      msgEl.textContent = failed ? (info.message || 'Anmeldung fehlgeschlagen. Bitte neuen Code erzeugen.') : '';
+    }
+  }
+
+  function scheduleDevicePoll(delay = 2000) {
+    if (state.settings.devicePollTimer) return;
+    const info = state.status?.deviceLogin;
+    if (!state.status || state.status.app.source !== 'magenta' || !info || info.status !== 'pending') return;
+    state.settings.devicePollTimer = setTimeout(() => {
+      state.settings.devicePollTimer = null;
+      void pollDeviceLogin();
+    }, delay);
+  }
+
+  async function pollDeviceLogin() {
+    if (state.settings.devicePollBusy) {
+      scheduleDevicePoll(1500);
+      return;
+    }
+    state.settings.devicePollBusy = true;
+    try {
+      const result = await api('/api/connection/device/status');
+      if (state.status) {
+        state.status.deviceLogin = result.deviceLogin;
+        state.status.connection = result.connection;
+      }
+      if (result.deviceLogin?.status === 'completed') {
+        toast(`Mit ${providerName()} verbunden. Sender und EPG werden geladen.`, 'success');
+        await refreshData();
+        if (state.page === 'channels') await loadChannels(false);
+      } else if (state.page === 'settings') {
+        updateAccountUi();
+      }
+      if (result.deviceLogin?.status === 'error' || result.deviceLogin?.status === 'expired') {
+        await refreshData();
+      }
+    } catch {
+      // Nächster Statusabruf versucht es erneut.
+    } finally {
+      state.settings.devicePollBusy = false;
+      scheduleDevicePoll();
+    }
+  }
+
+  async function startDeviceLoginAction() {
+    if (state.settings.accountBusy) return;
+    let popup = null;
+    try {
+      popup = window.open('about:blank', 'magenta-telekom-login');
+    } catch {
+      popup = null;
+    }
+    state.settings.accountBusy = true;
+    updateAccountUi();
+    try {
+      const result = await api('/api/connection/device/start', { method: 'POST' });
+      if (state.status) {
+        state.status.deviceLogin = result.deviceLogin;
+        state.status.connection = result.connection;
+      }
+      if (result.deviceLogin?.status === 'pending' && result.deviceLogin.loginUrl) {
+        if (popup) {
+          try {
+            popup.location.href = result.deviceLogin.loginUrl;
+          } catch {
+            // Popup kann trotzdem über den Link geöffnet werden.
+          }
+        }
+        toast('Login-Code erzeugt. Bitte im Telekom-Fenster anmelden und den Code bestätigen.', 'info');
+      }
+      if (state.page === 'settings') updateAccountUi();
+      scheduleDevicePoll(1500);
+    } catch (error) {
+      if (popup) {
+        try {
+          popup.close();
+        } catch {
+          // ignorieren
+        }
+      }
+      toast(error.message, 'error');
+    } finally {
+      state.settings.accountBusy = false;
+      if (state.page === 'settings') updateAccountUi();
+    }
+  }
+
+  async function cancelDeviceLoginAction() {
+    if (state.settings.accountBusy) return;
+    state.settings.accountBusy = true;
+    try {
+      const result = await api('/api/connection/device/cancel', { method: 'POST' });
+      if (state.status) {
+        state.status.deviceLogin = result.deviceLogin;
+        state.status.connection = result.connection;
+      }
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      state.settings.accountBusy = false;
+      if (state.page === 'settings') updateAccountUi();
+    }
   }
 
   function updateSettingsSaveStatus() {
@@ -2024,6 +2191,12 @@
       }
       case 'connection-test':
         void testConnection();
+        break;
+      case 'magenta-device-start':
+        void startDeviceLoginAction();
+        break;
+      case 'magenta-device-cancel':
+        void cancelDeviceLoginAction();
         break;
       case 'logout':
         void logout();
