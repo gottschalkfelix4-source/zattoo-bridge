@@ -229,6 +229,13 @@ export class MagentaAdapter implements SourceAdapter {
     this.status = baseStatus('Von MagentaTV abgemeldet.');
   }
 
+  /** Quellenwechsel: Sitzung im Speicher beenden, gespeichertes Refresh-Token behalten. */
+  async suspend(): Promise<void> {
+    this.stopKeepAlive();
+    this.client.resetInMemory();
+    this.status = baseStatus('Von MagentaTV abgemeldet.');
+  }
+
   async fetchChannels(): Promise<RawChannelCatalog> {
     try {
       const channels = await this.client.fetchChannels();

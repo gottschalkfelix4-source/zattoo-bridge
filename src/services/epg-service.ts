@@ -93,17 +93,33 @@ export class EpgService extends EventEmitter {
   private xmlCache: { version: number; xml: Buffer; gzip: Buffer | null } | null = null;
 
   constructor(
-    private readonly adapter: SourceAdapter,
+    private adapter: SourceAdapter,
     private readonly configStore: ConfigStore,
     private readonly channelsService: ChannelsService,
     private readonly logger: Logger,
-    private readonly cacheFilePath: string,
+    private cacheFilePath: string,
   ) {
     super();
     this.configStore.on('changed', ({ changedKeys }) => {
       if (changedKeys.includes('timezone')) this.invalidateOutput();
     });
     this.channelsService.on('changed', () => this.invalidateOutput());
+  }
+
+  /**
+   * Wechselt die Quelle ohne Neustart: laufende Aktualisierungen der alten
+   * Quelle werden abgebrochen, der Cache der neuen Quelle geladen. Die
+   * Cache-Datei der alten Quelle bleibt erhalten.
+   */
+  async switchSource(adapter: SourceAdapter, cacheFilePath: string): Promise<void> {
+    this.generation += 1;
+    this.refreshing = null;
+    this.adapter = adapter;
+    this.cacheFilePath = cacheFilePath;
+    this.programsByChannel = new Map();
+    this.meta = emptyMeta();
+    this.invalidateOutput();
+    await this.initialize();
   }
 
   async initialize(): Promise<void> {
@@ -215,54 +231,67 @@ export class EpgService extends EventEmitter {
     const successfulChunks: Chunk[] = [];
     const failedChunks: Chunk[] = [];
     let lastFailure: string | null = null;
-    let consecutiveFailures = 0;
 
     try {
-      for (const chunk of chunks) {
-        if (generation !== this.generation) throw new AppError('ABORTED', 'EPG-Aktualisierung wurde durch Abmelden abgebrochen.', 409);
-        let raw: Record<string, RawProgram[]>;
-        try {
-          raw = await this.fetchChunkWithRetry(chunk);
-        } catch (error) {
-          if (error instanceof AppError && error.code === 'ABORTED') throw error;
-          if (error instanceof AppError && (error.code === 'AUTH_FAILED' || error.code === 'NO_CHANNELS')) {
-            // Ohne gültige Sitzung sind weitere Fenster zwecklos.
-            lastFailure = error.message;
-            failedChunks.push(chunk);
-            for (const remaining of chunks.slice(chunks.indexOf(chunk) + 1)) failedChunks.push(remaining);
-            this.meta.progressDone = chunks.length;
-            break;
+      // Fenster parallel (max. 3 gleichzeitig) laden: Bei 7 Tagen sind das
+      // sonst ~34 sequenzielle Abrufe. Ohne gültige Sitzung oder bei vielen
+      // Fehlern werden keine neuen Fenster mehr gestartet.
+      type ChunkResult = { ok: true; raw: Record<string, RawProgram[]> } | { ok: false; error: unknown };
+      const results: Array<ChunkResult | null> = new Array<ChunkResult | null>(chunks.length).fill(null);
+      let nextIndex = 0;
+      let stopStarting = false;
+      let failureCount = 0;
+      const worker = async (): Promise<void> => {
+        while (nextIndex < chunks.length) {
+          if (generation !== this.generation) throw new AppError('ABORTED', 'EPG-Aktualisierung wurde durch Abmelden abgebrochen.', 409);
+          if (stopStarting) return;
+          const index = nextIndex;
+          nextIndex += 1;
+          const chunk = chunks[index]!;
+          try {
+            results[index] = { ok: true, raw: await this.fetchChunkWithRetry(chunk) };
+          } catch (error) {
+            if (error instanceof AppError && error.code === 'ABORTED') throw error;
+            results[index] = { ok: false, error };
+            failureCount += 1;
+            if (error instanceof AppError && (error.code === 'AUTH_FAILED' || error.code === 'NO_CHANNELS')) {
+              // Ohne gültige Sitzung sind weitere Fenster zwecklos.
+              stopStarting = true;
+            } else if (failureCount >= 8) {
+              stopStarting = true;
+            }
+            this.logger.warn('epg', `Zeitfenster ${chunk.start}–${chunk.end} fehlgeschlagen: ${error instanceof AppError ? error.message : 'Unbekannter Fehler'}`);
           }
-          lastFailure = error instanceof AppError ? error.message : 'Unbekannter Fehler beim EPG-Abruf.';
-          failedChunks.push(chunk);
-          consecutiveFailures += 1;
-          this.logger.warn('epg', `Zeitfenster ${chunk.start}–${chunk.end} fehlgeschlagen: ${lastFailure}`);
           this.meta.progressDone += 1;
-          if (consecutiveFailures >= 4) {
-            for (const remaining of chunks.slice(chunks.indexOf(chunk) + 1)) failedChunks.push(remaining);
-            this.meta.progressDone = chunks.length;
-            break;
-          }
-          continue;
         }
+      };
+      await Promise.all(Array.from({ length: Math.min(3, chunks.length) }, () => worker()));
+      if (stopStarting) this.meta.progressDone = chunks.length;
 
-        consecutiveFailures = 0;
-        successfulChunks.push(chunk);
-        for (const [cid, programs] of Object.entries(raw)) {
-          if (!eligibleIds.has(cid)) continue;
-          let channelMap = collected.get(cid);
-          if (!channelMap) {
-            channelMap = new Map();
-            collected.set(cid, channelMap);
+      chunks.forEach((chunk, index) => {
+        const result = results[index];
+        if (result?.ok) {
+          successfulChunks.push(chunk);
+          for (const [cid, programs] of Object.entries(result.raw)) {
+            if (!eligibleIds.has(cid)) continue;
+            let channelMap = collected.get(cid);
+            if (!channelMap) {
+              channelMap = new Map();
+              collected.set(cid, channelMap);
+            }
+            for (const rawProgram of programs) {
+              if (rawProgram.stop <= start || rawProgram.start >= end) continue;
+              const normalized = normalizeProgram(rawProgram);
+              if (normalized) channelMap.set(normalized.id, normalized);
+            }
           }
-          for (const rawProgram of programs) {
-            if (rawProgram.stop <= start || rawProgram.start >= end) continue;
-            const normalized = normalizeProgram(rawProgram);
-            if (normalized) channelMap.set(normalized.id, normalized);
+        } else {
+          failedChunks.push(chunk);
+          if (result && !result.ok) {
+            lastFailure = result.error instanceof AppError ? result.error.message : 'Unbekannter Fehler beim EPG-Abruf.';
           }
         }
-        this.meta.progressDone += 1;
-      }
+      });
 
       if (generation !== this.generation) throw new AppError('ABORTED', 'EPG-Aktualisierung wurde durch Abmelden abgebrochen.', 409);
 
@@ -340,8 +369,10 @@ export class EpgService extends EventEmitter {
           if (error.code === 'DRM_NOT_SUPPORTED' || error.code === 'UNSUPPORTED_STREAM_TYPE') throw error;
         }
         if (attempt < 2) {
-          const base = error instanceof AppError && error.code === 'RATE_LIMITED' ? 4000 : 600;
-          await sleep(base * (attempt + 1));
+          const waitMs = error instanceof AppError && error.retryAfterMs !== undefined
+            ? error.retryAfterMs
+            : (error instanceof AppError && error.code === 'RATE_LIMITED' ? 4000 : 600) * (attempt + 1);
+          await sleep(waitMs);
         }
       }
     }

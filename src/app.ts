@@ -7,7 +7,7 @@ import { ConfigStore } from './config.js';
 import { AppError, errorToPublic } from './errors.js';
 import { registerApiRoutes } from './http/api-routes.js';
 import { registerHdhrRoutes } from './http/hdhr-routes.js';
-import { Runtime } from './runtime.js';
+import { Runtime, type SourceContext } from './runtime.js';
 import { CredentialStore, MagentaSessionStore, SecretBox } from './security/secret-box.js';
 import { ChannelsService } from './services/channels-service.js';
 import { EpgService } from './services/epg-service.js';
@@ -27,7 +27,7 @@ import { APP_NAME, APP_VERSION } from './version.js';
 
 export interface CreateApplicationOptions {
   dataDir: string;
-  /** Standard: 'zattoo'. Für Tests und Demo kann 'demo' gewählt werden. */
+  /** Startwert: `TVPROXY_SOURCE`. Eine in `config.json` gespeicherte Quelle gewinnt. */
   source?: SourceKind;
   env?: NodeJS.ProcessEnv;
   logger?: Logger;
@@ -38,16 +38,28 @@ export interface ApplicationInstance {
   app: Express;
   runtime: Runtime;
   configStore: ConfigStore;
-  credentials: CredentialStore;
-  adapter: SourceAdapter;
+  /** Aktueller Credential-Store der gewählten Quelle (ändert sich beim Quellenwechsel). */
+  readonly credentials: CredentialStore;
+  /** Aktueller Adapter der gewählten Quelle (ändert sich beim Quellenwechsel). */
+  readonly adapter: SourceAdapter;
   channels: ChannelsService;
   epg: EpgService;
   tuners: TunerManager;
   ffmpeg: FfmpegRunner;
   widevine: WidevineService;
+  fairplay: FairPlayProxy;
   logger: Logger;
   dataDir: string;
   sourceKind: SourceKind;
+  /** Wechselt die Quelle (zattoo/magenta/demo) zur Laufzeit, ohne Neustart. */
+  switchSource: (kind: SourceKind) => Promise<void>;
+}
+
+interface AdapterBundle {
+  kind: SourceKind;
+  adapter: SourceAdapter;
+  credentials: CredentialStore;
+  magentaAdapter: MagentaAdapter | null;
 }
 
 function defaultPublicDir(): string {
@@ -73,74 +85,147 @@ export async function createApplication(options: CreateApplicationOptions): Prom
   const logger = options.logger ?? new Logger();
   const dataDir = path.resolve(options.dataDir);
   await mkdir(dataDir, { recursive: true });
-  const sourceKind: SourceKind = options.source ?? 'zattoo';
+  const requestedSource: SourceKind = options.source ?? 'zattoo';
 
-  const configStore = await ConfigStore.load(dataDir);
+  // Persistierte Quelle (aus der Oberfläche gewählt) schlägt den Startwert.
+  const configStore = await ConfigStore.load(dataDir, requestedSource);
   const box = await SecretBox.open(dataDir, env.TVPROXY_MASTER_KEY);
-  const credentials = new CredentialStore(
-    dataDir,
-    box,
-    env,
-    sourceKind === 'magenta'
-      ? { fileName: 'credentials-magenta.enc', envEmailVar: 'TVPROXY_MAGENTA_EMAIL', envPasswordVar: 'TVPROXY_MAGENTA_PASSWORD' }
-      : undefined,
-  );
 
   const widevine = new WidevineService({ dataDir, env, logger });
   const fairplay = new FairPlayProxy(logger);
-  if (sourceKind !== 'demo' && widevine.isConfigured()) {
+  if (widevine.isConfigured()) {
     logger.info('widevine', `Widevine-Entschlüsselung aktiv (CDM: ${path.basename(widevine.deviceFile)}).`);
-  } else if (sourceKind !== 'demo') {
+  } else {
     logger.info('widevine', 'Kein Widevine-CDM gefunden (data/widevine.wvd); DRM-Sender sind nicht abspielbar.');
   }
 
-  let adapter: SourceAdapter;
-  if (sourceKind === 'demo') {
-    adapter = new DemoAdapter();
-  } else if (sourceKind === 'magenta') {
-    const magentaSession = new MagentaSessionStore(dataDir, box);
-    adapter = new MagentaAdapter({
-      logger,
-      widevine,
-      loadSession: () => magentaSession.load(),
-      saveSession: (session) => (session ? magentaSession.save(session) : magentaSession.clear()),
-    });
-  } else {
-    adapter = new ZattooAdapter({
-      getCredentials: () => credentials.get(),
-      getBaseUrl: () => configStore.get().providerUrl,
-      appVersion: env.ZATTOO_APP_VERSION?.trim() || DEFAULT_APP_VERSION,
-      logger,
-      widevine,
-      fairplay,
+  const magentaSession = new MagentaSessionStore(dataDir, box);
+
+  function buildCredentialStore(kind: SourceKind): CredentialStore {
+    if (kind === 'zattoo') return new CredentialStore(dataDir, box, env);
+    if (kind === 'magenta') {
+      // MagentaTV 2.0 meldet sich per Gerätecode an und speichert ein
+      // Refresh-Token (magenta-session.enc) – kein E-Mail/Passwort-Store.
+      return new CredentialStore(dataDir, box, {}, {
+        fileName: 'credentials-magenta.enc',
+        envEmailVar: 'TVPROXY_MAGENTA_EMAIL',
+        envPasswordVar: 'TVPROXY_MAGENTA_PASSWORD',
+      });
+    }
+    return new CredentialStore(dataDir, box, {}, {
+      fileName: 'credentials-demo.enc',
+      envEmailVar: 'TVPROXY_DEMO_EMAIL',
+      envPasswordVar: 'TVPROXY_DEMO_PASSWORD',
     });
   }
 
+  function buildBundle(kind: SourceKind): AdapterBundle {
+    const credentials = buildCredentialStore(kind);
+    if (kind === 'demo') {
+      return { kind, adapter: new DemoAdapter(), credentials, magentaAdapter: null };
+    }
+    if (kind === 'magenta') {
+      const magentaAdapter = new MagentaAdapter({
+        logger,
+        widevine,
+        loadSession: () => magentaSession.load(),
+        saveSession: (session) => (session ? magentaSession.save(session) : magentaSession.clear()),
+      });
+      return { kind, adapter: magentaAdapter, credentials, magentaAdapter };
+    }
+    return {
+      kind,
+      adapter: new ZattooAdapter({
+        getCredentials: () => credentials.get(),
+        getBaseUrl: () => configStore.get().providerUrl,
+        appVersion: env.ZATTOO_APP_VERSION?.trim() || DEFAULT_APP_VERSION,
+        logger,
+        widevine,
+        fairplay,
+      }),
+      credentials,
+      magentaAdapter: null,
+    };
+  }
+
+  let currentKind: SourceKind = configStore.get().source;
+  let currentBundle: AdapterBundle = buildBundle(currentKind);
+
+  // Dynamische Quelle: Routen und Runtime lesen die Werte bei jedem Aufruf neu,
+  // sodass ein Quellenwechsel ohne Neu-Registrierung wirkt.
+  const sourceContext: SourceContext & {
+    readonly magentaAdapter: MagentaAdapter | null;
+    switchSource: (kind: SourceKind) => Promise<void>;
+  } = {
+    get kind() { return currentKind; },
+    get adapter() { return currentBundle.adapter; },
+    get credentials() { return currentBundle.credentials; },
+    get magentaAdapter() { return currentBundle.magentaAdapter; },
+    // Wird unten zugewiesen, sobald alle Services existieren.
+    switchSource: () => Promise.reject(new Error('Quellenwechsel noch nicht bereit.')),
+  };
+
   const tuners = new TunerManager(configStore.get().tunerCount);
   const channels = new ChannelsService(
-    adapter,
+    currentBundle.adapter,
     configStore,
     logger,
-    ChannelsService.cachePath(dataDir, sourceKind),
+    ChannelsService.cachePath(dataDir, currentKind),
   );
   const epg = new EpgService(
-    adapter,
+    currentBundle.adapter,
     configStore,
     channels,
     logger,
-    EpgService.cachePath(dataDir, sourceKind),
+    EpgService.cachePath(dataDir, currentKind),
   );
   const ffmpeg = new FfmpegRunner(() => configStore.get().ffmpegPath, logger);
-  const streams = new StreamService(tuners, adapter, ffmpeg, configStore, logger);
-  const runtime = new Runtime({ configStore, credentials, adapter, channels, epg, ffmpeg, tuners, logger });
+  const streams = new StreamService(tuners, currentBundle.adapter, ffmpeg, configStore, logger);
+  const runtime = new Runtime({ configStore, source: sourceContext, channels, epg, ffmpeg, tuners, logger });
 
   configStore.on('changed', ({ changedKeys, config }) => {
     if (changedKeys.includes('tunerCount')) tuners.setTunerCount(config.tunerCount);
   });
 
+  let switching = false;
+  async function switchSource(kind: SourceKind): Promise<void> {
+    if (kind === currentKind) return;
+    if (switching) throw new AppError('SOURCE_SWITCH_BUSY', 'Ein Quellenwechsel läuft bereits.', 409);
+    switching = true;
+    try {
+      const previous = currentBundle;
+      tuners.stopAll();
+      // suspend() behält gespeicherte Anmeldedaten (MagentaTV-Sitzung),
+      // disconnect() ist für Zattoo/Demo gleichwertig.
+      await (previous.adapter.suspend?.() ?? previous.adapter.disconnect()).catch(() => undefined);
+      const next = buildBundle(kind);
+      currentKind = kind;
+      currentBundle = next;
+      streams.setAdapter(next.adapter);
+      await channels.switchSource(next.adapter, ChannelsService.cachePath(dataDir, kind));
+      await epg.switchSource(next.adapter, EpgService.cachePath(dataDir, kind));
+      runtime.resetTimers();
+      logger.info('runtime', `Quelle gewechselt: ${kind}.`);
+      try {
+        await next.adapter.init();
+      } catch (error) {
+        logger.warn('runtime', `Initialisierung der Quelle ${kind} fehlgeschlagen: ${(error as Error).message}`);
+      }
+      if (next.adapter.getStatus().state === 'connected') {
+        await runtime.refreshAfterConnect().catch((error) => {
+          logger.warn('runtime', `Synchronisation nach Quellenwechsel fehlgeschlagen: ${(error as Error).message}`);
+        });
+      }
+    } finally {
+      switching = false;
+    }
+  }
+  sourceContext.switchSource = switchSource;
+
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', true);
+  // Nur hinter einem Reverse-Proxy, der X-Forwarded-* setzt (TVPROXY_TRUST_PROXY=1).
+  if (env.TVPROXY_TRUST_PROXY === '1') app.set('trust proxy', true);
   app.use(securityHeaders);
   app.use(express.json({ limit: '100kb' }));
 
@@ -163,15 +248,13 @@ export async function createApplication(options: CreateApplicationOptions): Prom
 
   registerApiRoutes(app, {
     configStore,
-    credentials,
-    adapter,
+    source: sourceContext,
     channels,
     epg,
     tuners,
     ffmpeg,
     runtime,
     logger,
-    sourceKind,
   });
 
   app.use((req: Request, res: Response) => {
@@ -202,20 +285,23 @@ export async function createApplication(options: CreateApplicationOptions): Prom
     res.status(500).json({ error: publicError });
   });
 
-  logger.info('server', `${APP_NAME} ${APP_VERSION} initialisiert (Quelle: ${sourceKind === 'demo' ? 'Demo' : sourceKind === 'magenta' ? 'MagentaTV' : 'Zattoo'}).`);
-  return {
+  logger.info('server', `${APP_NAME} ${APP_VERSION} initialisiert (Quelle: ${currentKind === 'demo' ? 'Demo' : currentKind === 'magenta' ? 'MagentaTV' : 'Zattoo'}).`);
+  const instance: ApplicationInstance = {
     app,
     runtime,
     configStore,
-    credentials,
-    adapter,
+    get credentials() { return currentBundle.credentials; },
+    get adapter() { return currentBundle.adapter; },
     channels,
     epg,
     tuners,
     ffmpeg,
     widevine,
+    fairplay,
     logger,
     dataDir,
-    sourceKind,
+    get sourceKind() { return currentKind; },
+    switchSource,
   };
+  return instance;
 }

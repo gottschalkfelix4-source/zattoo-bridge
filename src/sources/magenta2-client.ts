@@ -283,13 +283,18 @@ export class Magenta2Client {
   }
 
   async reset(): Promise<void> {
+    this.resetInMemory();
+    if (this.saveSession) await this.saveSession(null).catch(() => undefined);
+  }
+
+  /** Wie `reset()`, aber die gespeicherte Sitzung bleibt erhalten (Quellenwechsel). */
+  resetInMemory(): void {
     this.tokens = null;
     this.channels.clear();
     this.deviceLogin = null;
     this.polling = false;
     this.authPromise = null;
     this.lastAuthAt = 0;
-    if (this.saveSession) await this.saveSession(null).catch(() => undefined);
   }
 
   getDeviceLoginInfo(): Magenta2DeviceLoginInfo {

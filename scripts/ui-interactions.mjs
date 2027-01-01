@@ -50,17 +50,17 @@ try {
   const zdfSwitch = page.locator('.channel-row .switch[data-channel-id="demo-zdf"]');
   assert.equal(await zdfSwitch.getAttribute('aria-checked'), 'true');
   await zdfSwitch.click();
-  await waitFor(async () => (await api('/api/status')).channels.enabled === 7, 'ZDF deaktiviert');
+  await waitFor(async () => (await api('/api/status')).channels.enabled === 8, 'ZDF deaktiviert');
   await page.waitForFunction(() => document.querySelector('.channel-row .switch[data-channel-id="demo-zdf"]')?.getAttribute('aria-checked') === 'false');
   assert.equal((await api('/lineup.json')).some((entry) => entry.GuideName === 'ZDF HD'), false);
   await page.locator('.channel-row .switch[data-channel-id="demo-zdf"]').click();
-  await waitFor(async () => (await api('/api/status')).channels.enabled === 8, 'ZDF wieder aktiviert');
+  await waitFor(async () => (await api('/api/status')).channels.enabled === 9, 'ZDF wieder aktiviert');
   await page.fill('#channel-search', '');
   await page.waitForFunction(() => document.querySelectorAll('.channel-row').length === 10);
 
   // Filter und Gruppenfilter
   await page.click('#channel-toolbar [data-filter="unavailable"]');
-  await page.waitForFunction(() => document.querySelectorAll('.channel-row').length === 2);
+  await page.waitForFunction(() => document.querySelectorAll('.channel-row').length === 1);
   await page.click('#channel-toolbar [data-filter="all"]');
   await page.selectOption('#channel-group', { label: 'Regional' });
   await page.waitForFunction(() => document.querySelectorAll('.channel-row').length === 1);
@@ -73,8 +73,8 @@ try {
   assert.equal((await api('/lineup.json')).length, 0);
   await page.waitForFunction(() => document.querySelectorAll('.channel-row .switch[aria-checked="true"]').length === 0);
   await page.click('[data-action="channels-all-on"]');
-  await waitFor(async () => (await api('/api/status')).channels.enabled === 8, 'alle Sender aktiviert');
-  await page.waitForFunction(() => document.querySelectorAll('.channel-row .switch[aria-checked="true"]').length === 8);
+  await waitFor(async () => (await api('/api/status')).channels.enabled === 9, 'alle Sender aktiviert');
+  await page.waitForFunction(() => document.querySelectorAll('.channel-row .switch[aria-checked="true"]').length === 9);
 
   // Tuner-Anzahl über Plus/Minus und Slider
   await page.goto(`${base}/#/hdhomerun`, { waitUntil: 'domcontentloaded' });
@@ -122,6 +122,16 @@ try {
   await page.check('input[name="qualityPreference"][value="hd"]');
   await page.click('#settings-save-btn');
   await waitFor(async () => (await api('/api/status')).settings.qualityPreference === 'hd', 'Qualität HD wiederhergestellt');
+
+  // Quelle ohne Neustart wechseln (Zattoo ohne Zugangsdaten, keine Anmeldung) und zurück
+  await page.selectOption('#setting-source', 'zattoo');
+  await waitFor(async () => (await api('/api/status')).app.source === 'zattoo', 'Quelle Zattoo aktiv');
+  await page.waitForFunction(() => document.querySelector('#setting-source')?.value === 'zattoo');
+  await page.selectOption('#setting-source', 'demo');
+  await waitFor(async () => {
+    const status = await api('/api/status');
+    return status.app.source === 'demo' && status.connection.state === 'connected' && status.channels.enabled === 9;
+  }, 'Quelle Demo wieder aktiv');
 
   // Kopieren-Button und Toast
   await page.goto(`${base}/#/overview`, { waitUntil: 'domcontentloaded' });

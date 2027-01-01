@@ -25,6 +25,9 @@ async function main(): Promise<void> {
 
   const instance = await createApplication({ dataDir, source, env, logger });
   const { app, runtime } = instance;
+  // Aktive Quelle kann in der Oberfläche gewechselt werden; der Startwert
+  // kommt aus TVPROXY_SOURCE (nur beim allerersten Start).
+  logger.info('server', `Startwert-Quelle: ${source}.`);
 
   const server = app.listen(port, host);
   server.on('error', (error: NodeJS.ErrnoException) => {
@@ -50,6 +53,7 @@ async function main(): Promise<void> {
     shuttingDown = true;
     logger.info('server', `Signal ${signal} empfangen, beende Anwendung …`);
     void runtime.stop().finally(() => {
+      instance.fairplay.close();
       server.close(() => process.exit(0));
       setTimeout(() => process.exit(0), 4000).unref();
     });

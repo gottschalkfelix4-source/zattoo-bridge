@@ -105,21 +105,19 @@ Für DRM-Sender in HD (Widevine bzw. 1080p-FairPlay-HLS) muss die Widevine-L3-CD
 
 ### Unraid
 
-Das Dockerman-Template für Zattoo liegt unter [`unraid/zattoo-bridge.xml`](unraid/zattoo-bridge.xml), das für MagentaTV 2.0 unter [`unraid/magenta-bridge.xml`](unraid/magenta-bridge.xml) (eigener Container, Port `8302`, App-Daten unter `/mnt/user/appdata/magenta-hdhomerun-bridge`). Beide können parallel in Unraid unter **Docker → Docker Repositories** über die Template-URLs hinzugefügt werden:
+Es gibt ein einziges Dockerman-Template ([`unraid/bridge.xml`](unraid/bridge.xml)) für Zattoo, MagentaTV 2.0 und den Demo-Modus. Die Quelle wird in der Weboberfläche gewählt und kann ohne Neustart gewechselt werden; `TVPROXY_SOURCE` ist nur der Startwert beim allerersten Start:
 
 ```text
-https://raw.githubusercontent.com/gottschalkfelix4-source/zattoo-bridge/main/unraid/zattoo-bridge.xml
-https://raw.githubusercontent.com/gottschalkfelix4-source/zattoo-bridge/main/unraid/magenta-bridge.xml
+https://raw.githubusercontent.com/gottschalkfelix4-source/zattoo-bridge/main/unraid/bridge.xml
 ```
 
-`widevine.wvd` im jeweiligen App-Daten-Ordner ablegen. Die Container laufen als `99:100` (Unraid `nobody:users`).
+`widevine.wvd` im App-Daten-Ordner ablegen. Die Container laufen als `99:100` (Unraid `nobody:users`).
 
 Alternativ das Template per Einzeiler direkt in den Unraid-Template-Ordner legen (danach erscheint es unter **Docker → Container hinzufügen → Benutzerdefinierte Vorlagen**):
 
 ```bash
 mkdir -p /boot/config/plugins/dockerMan/templates-user
-curl -fsSL https://raw.githubusercontent.com/gottschalkfelix4-source/zattoo-bridge/main/unraid/zattoo-bridge.xml -o /boot/config/plugins/dockerMan/templates-user/my-zattoo-hdhomerun-bridge.xml
-curl -fsSL https://raw.githubusercontent.com/gottschalkfelix4-source/zattoo-bridge/main/unraid/magenta-bridge.xml -o /boot/config/plugins/dockerMan/templates-user/my-magenta-hdhomerun-bridge.xml
+curl -fsSL https://raw.githubusercontent.com/gottschalkfelix4-source/zattoo-bridge/main/unraid/bridge.xml -o /boot/config/plugins/dockerMan/templates-user/hdhomerun-bridge.xml
 ```
 
 > **Wichtig bei Docker:** Öffne die Oberfläche für die Einrichtung über die LAN-IP des Hosts (z. B. `http://192.168.1.20:8300`) oder setze in den Einstellungen die **Öffentliche Basis-URL**, damit Lineup und XMLTV die für den Medienserver erreichbare Adresse enthalten. Im Container wird die automatische LAN-IP-Erkennung bewusst nicht verwendet.
@@ -134,14 +132,13 @@ environment:
 
 Für den Demo-Modus in Docker: `TVPROXY_SOURCE=demo` setzen.
 
-## MagentaTV als Quelle
+## Quelle wählen: Zattoo, MagentaTV oder Demo
 
-Neben Zattoo kann die Bridge auch MagentaTV 2.0 als Quelle nutzen. Dafür `TVPROXY_SOURCE=magenta` setzen.
+Es gibt ein einziges Projekt und ein einziges Docker-Image. Die Quelle wird in der Weboberfläche (**Einstellungen → Quelle**) gewählt und lässt sich **ohne Neustart** wechseln. Gespeicherte Anmeldungen und Caches bleiben je Quelle erhalten; laufende Streams werden beim Wechsel beendet. `TVPROXY_SOURCE` (`zattoo`, `magenta` oder `demo`) ist nur der Startwert beim allerersten Start – danach gewinnt die in `config.json` gespeicherte Wahl.
 
-- Anmeldung über den offiziellen Telekom-Geräte-Login: In den Einstellungen → Konto auf **Mit Telekom-Gerätecode anmelden** klicken, im geöffneten Fenster bei `telekom.de/tv-login` mit dem Telekom-Konto anmelden und den 8-stelligen Code bestätigen. Es wird kein Passwort in der Bridge gespeichert.
-- Nach erfolgreicher Bestätigung wird die MagentaTV-Sitzung verschlüsselt in `magenta-session.enc` gespeichert, sodass Neustarts ohne erneuten Login funktionieren.
-- Senderliste, Streams (DASH) und EPG laufen über die MagentaTV-2.0-/thePlatform-APIs; die Streams sind Widevine-geschützt und werden mit `widevine.wvd` / `pywidevine` entschlüsselt.
-- Zattoo bleibt die Standardquelle; für MagentaTV den Container/Prozess mit `TVPROXY_SOURCE=magenta` starten.
+- **Zattoo:** Anmeldung mit E-Mail/Benutzername und Passwort über die Web-API (siehe unten). Zugangsdaten werden lokal verschlüsselt gespeichert.
+- **MagentaTV 2.0:** Anmeldung über den offiziellen Telekom-Geräte-Login: In den Einstellungen → Konto auf **Mit Telekom-Gerätecode anmelden** klicken, im geöffneten Fenster bei `telekom.de/tv-login` mit dem Telekom-Konto anmelden und den 8-stelligen Code bestätigen. Es wird kein Passwort in der Bridge gespeichert. Nach erfolgreicher Bestätigung wird die MagentaTV-Sitzung verschlüsselt in `magenta-session.enc` gespeichert, sodass Neustarts und Quellenwechsel ohne erneuten Login funktionieren. Senderliste, Streams (DASH) und EPG laufen über die MagentaTV-2.0-/thePlatform-APIs; die Streams sind Widevine-geschützt und werden mit `widevine.wvd` / `pywidevine` entschlüsselt.
+- **Demo:** Synthetische Sender, EPG und Teststream zum Ausprobieren ohne Konto.
 
 ## Manuell starten
 
@@ -155,7 +152,7 @@ npm run dev
 
 ## Erste Schritte in der Oberfläche
 
-1. **Einstellungen → Zattoo-Konto**: E-Mail/Benutzername und Passwort eingeben und **Anmelden & speichern**. Die Anwendung baut die Sitzung auf, lädt die Senderliste und startet den ersten EPG-Import im Hintergrund.
+1. **Einstellungen → Quelle**: Zattoo, MagentaTV oder Demo wählen (ohne Neustart wechselbar). Dann im Konto anmelden: Zattoo mit E-Mail/Benutzername und Passwort, MagentaTV per Telekom-Gerätecode. Die Anwendung baut die Sitzung auf, lädt die Senderliste und startet den ersten EPG-Import im Hintergrund.
 2. **Sender**: Prüfen, welche Sender im Abo freigeschaltet und frei empfangbar sind. Nicht benötigte Sender deaktivieren. Die HDHomeRun-`GuideNumber` bleibt dabei stabil.
 3. **HDHomeRun**: Tuner-Anzahl und Gerätenamen festlegen. Die angezeigte Geräteadresse sowie die XMLTV-Adresse werden für den Medienserver verwendet.
 4. **EPG & XMLTV**: Fortschritt und Abdeckung prüfen; die XMLTV-URL in den Medienserver eintragen.
@@ -245,7 +242,8 @@ VLC, Kodi oder andere IPTV-Clients können die M3U-Playlist sowie die XMLTV-URL 
 | `PORT` | `8300` | HTTP-Port |
 | `HOST` | `0.0.0.0` | Bind-Adresse |
 | `TVPROXY_DATA_DIR` | `./data` | Datenverzeichnis |
-| `TVPROXY_SOURCE` | `zattoo` | `demo` aktiviert den Demo-Modus |
+| `TVPROXY_SOURCE` | `zattoo` | Startwert der Quelle (`zattoo`, `magenta`, `demo`); in der Oberfläche danach ohne Neustart wechselbar |
+| `TVPROXY_TRUST_PROXY` | – | `1` vertraut auf `X-Forwarded-Proto`/`Host` eines Reverse-Proxys |
 | `TVPROXY_ZATTOO_EMAIL` | – | Zattoo-Login aus der Umgebung |
 | `TVPROXY_ZATTOO_PASSWORD` | – | Zattoo-Passwort aus der Umgebung |
 | `TVPROXY_MASTER_KEY` | – | Optionaler Schlüssel für die Credential-Verschlüsselung (Hex, Base64 oder Passphrase) |
@@ -277,8 +275,9 @@ VLC, Kodi oder andere IPTV-Clients können die M3U-Playlist sowie die XMLTV-URL 
 - `GET /epg.xml` (Aliase `/xmltv.xml`, `/guide.xml`) – XMLTV
 - `GET /epg.xml.gz` (Aliase `/xmltv.xml.gz`, `/guide.xml.gz`) – gzip-komprimiertes XMLTV
 - `GET /playlist.m3u` – M3U-Playlist der aktivierten Sender
-- `GET /healthz` – einfacher Healthcheck
-- `/api/status`, `/api/channels`, `/api/settings`, `/api/credentials`, `/api/epg/refresh`, `/api/tuners/:id`, `/api/logs` – Verwaltungs-API der Oberfläche
+- `GET /healthz` – Liveness-Healthcheck
+- `GET /readyz` – Readiness (200 nur, wenn Quelle verbunden und FFmpeg verfügbar ist)
+- `/api/status`, `/api/channels`, `/api/settings`, `/api/source`, `/api/credentials`, `/api/epg/refresh`, `/api/tuners/:id`, `/api/logs` – Verwaltungs-API der Oberfläche
 
 **Keine Authentifizierung:** Die HDHomeRun-Endpunkte und die Verwaltungs-API sind nicht passwortgeschützt. Betreibe die Anwendung nur in einem vertrauenswürdigen Netzwerk und veröffentliche sie nicht direkt im Internet. Für Fernzugriff einen Reverse-Proxy mit Authentifizierung/TLS verwenden; die HDHomeRun-Endpunkte müssen für den Medienserver erreichbar bleiben.
 
@@ -339,7 +338,7 @@ Dieses Projekt ist kein offizielles Zattoo-Produkt. Die Nutzung erfolgt auf eige
 
 ```bash
 npm run typecheck        # TypeScript-Prüfung
-npm test                 # 54 automatisierte Tests
+npm test                 # 79 automatisierte Tests (nur Mocks und Demo-Modus, keine echten Logins)
 npm run build            # Produktions-Build nach dist/
 npm run dev              # Entwicklungsserver mit Neuladen
 ```

@@ -699,7 +699,16 @@
               <div><p class="eyebrow">Zugang</p><h2>${providerName()}-Konto</h2></div>
               <span id="account-pill" class="status-pill"></span>
             </div>
-            <div id="account-demo-note" class="settings-demo-note" hidden>${svg('info')} Im Demo-Modus werden keine Zugangsdaten benötigt. Beende die App ohne <strong>TVPROXY_SOURCE=demo</strong>, um dein echtes ${providerName()}-Konto zu verbinden.</div>
+            <div class="form-row" style="margin-bottom:12px">
+              <label for="setting-source">Quelle</label>
+              <select class="select" id="setting-source">
+                <option value="zattoo">Zattoo</option>
+                <option value="magenta">MagentaTV</option>
+                <option value="demo">Demo (zum Ausprobieren)</option>
+              </select>
+              <p class="field-hint">Die Quelle lässt sich ohne Neustart wechseln. Gespeicherte Anmeldungen, Sender- und EPG-Caches bleiben je Quelle erhalten; laufende Streams werden beendet.</p>
+            </div>
+            <div id="account-demo-note" class="settings-demo-note" hidden>${svg('info')} Im Demo-Modus werden keine Zugangsdaten benötigt. Wähle oben eine echte Quelle, um dein Konto zu verbinden.</div>
             <div id="account-env-note" class="notice is-info" hidden></div>
             <div id="account-form-block">
               <div id="account-state" class="account-state"></div>
@@ -781,7 +790,7 @@
             <div class="panel-head"><div><p class="eyebrow">Erweitert</p><h2>FFmpeg, Provider &amp; Adressen</h2></div></div>
             <div class="form-grid-3">
               <div class="form-row"><label for="setting-ffmpeg">FFmpeg-Pfad</label><input class="input" id="setting-ffmpeg" name="ffmpegPath" type="text" autocomplete="off" spellcheck="false" required><p class="field-hint" id="ffmpeg-status">FFmpeg-Status wird geprüft …</p></div>
-              <div class="form-row"><label for="setting-provider">${providerName()}-Provider-URL</label><input class="input" id="setting-provider" name="providerUrl" type="url" autocomplete="off" spellcheck="false" required><p class="field-hint">Standard: <strong>https://zattoo.com</strong>. Nur für Whitelabel-Anbieter ändern.</p></div>
+              <div class="form-row" id="provider-url-row"><label for="setting-provider">Zattoo-Provider-URL</label><input class="input" id="setting-provider" name="providerUrl" type="url" autocomplete="off" spellcheck="false" required><p class="field-hint">Standard: <strong>https://zattoo.com</strong>. Nur für Whitelabel-Anbieter ändern.</p></div>
               <div class="form-row"><label for="setting-public-url">Öffentliche Basis-URL (optional)</label><input class="input" id="setting-public-url" name="publicUrl" type="url" autocomplete="off" spellcheck="false" placeholder="z. B. http://192.168.1.20:8300"><p class="field-hint">Für Reverse-Proxy oder feste Adressen in Lineup und EPG. Leer = automatisch aus der Anfrage.</p></div>
             </div>
           </section>
@@ -897,6 +906,12 @@
       });
       const email = document.getElementById('zattoo-email');
       email?.addEventListener('input', () => { state.settings.emailDirty = true; });
+    }
+    const sourceSelect = document.getElementById('setting-source');
+    if (sourceSelect) {
+      sourceSelect.addEventListener('change', () => {
+        void switchSourceAction(sourceSelect.value);
+      });
     }
     populateSettingsForm();
     updateAccountUi();
@@ -1521,6 +1536,10 @@
     }
 
     const isMagenta = status.app.source === 'magenta';
+    const sourceSelect = document.getElementById('setting-source');
+    if (sourceSelect && sourceSelect.value !== status.app.source) sourceSelect.value = status.app.source;
+    const providerRow = document.getElementById('provider-url-row');
+    if (providerRow) providerRow.hidden = status.app.source !== 'zattoo';
     const devicePanel = document.getElementById('magenta-device-login');
     if (demo) {
       if (demoNote) demoNote.hidden = false;
@@ -1793,6 +1812,22 @@
       state.hdhr.tunerPending = null;
       toast(error.message, 'error');
       updateHdhomerunPage();
+    }
+  }
+
+  async function switchSourceAction(nextSource) {
+    if (!state.status || nextSource === state.status.app.source) return;
+    const select = document.getElementById('setting-source');
+    if (select) select.disabled = true;
+    try {
+      await api('/api/source', { method: 'POST', body: { source: nextSource } });
+      toast(`Quelle gewechselt zu ${nextSource === 'magenta' ? 'MagentaTV' : nextSource === 'demo' ? 'Demo' : 'Zattoo'}.`, 'success');
+      await refreshData();
+    } catch (error) {
+      toast(error.message, 'error');
+      if (select) select.value = state.status.app.source;
+    } finally {
+      if (select) select.disabled = false;
     }
   }
 

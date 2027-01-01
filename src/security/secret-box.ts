@@ -142,7 +142,9 @@ export class CredentialStore {
       throw Object.assign(new Error('E-Mail und Passwort dürfen nicht leer sein.'), { code: 'INVALID_CREDENTIALS' });
     }
     await mkdir(path.dirname(this.filePath), { recursive: true });
-    await writeFile(this.filePath, `${this.box.encrypt({ email, password: credentials.password })}\n`, { mode: 0o600 });
+    // Atomar schreiben (wie MagentaSessionStore): ein Absturz mitten im
+    // Schreiben darf keine halbgeschriebene, unlesbare Datei hinterlassen.
+    await writeFileAtomic(this.filePath, `${this.box.encrypt({ email, password: credentials.password })}\n`);
     await chmod(this.filePath, 0o600).catch(() => undefined);
   }
 

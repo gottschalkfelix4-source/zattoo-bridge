@@ -2,6 +2,7 @@ import type { ConfigStore } from './config.js';
 import type { CredentialStore } from './security/secret-box.js';
 import { isRetryableConnectionError } from './sources/zattoo-adapter.js';
 import type { SourceAdapter } from './sources/types.js';
+import type { SourceKind } from './domain/types.js';
 import type { ChannelsService } from './services/channels-service.js';
 import type { EpgService } from './services/epg-service.js';
 import type { FfmpegRunner } from './streaming/ffmpeg.js';
@@ -12,10 +13,16 @@ import { AppError } from './errors.js';
 const SCHEDULER_INTERVAL_MS = 30_000;
 const ATTEMPT_GATE_MS = 60_000;
 
+/** Dynamische Quelle: Die Werte ändern sich bei einem Quellenwechsel zur Laufzeit. */
+export interface SourceContext {
+  readonly kind: SourceKind;
+  readonly adapter: SourceAdapter;
+  readonly credentials: CredentialStore;
+}
+
 export interface RuntimeDependencies {
   configStore: ConfigStore;
-  credentials: CredentialStore;
-  adapter: SourceAdapter;
+  source: SourceContext;
   channels: ChannelsService;
   epg: EpgService;
   ffmpeg: FfmpegRunner;
@@ -37,7 +44,9 @@ export class Runtime {
   constructor(private readonly deps: RuntimeDependencies) {}
 
   async start(): Promise<void> {
-    const { adapter, channels, epg, ffmpeg, credentials, logger } = this.deps;
+    const { channels, epg, ffmpeg, logger } = this.deps;
+    const adapter = this.deps.source.adapter;
+    const credentials = this.deps.source.credentials;
     await Promise.all([
       adapter.init().catch((error) => logger.warn('runtime', `Initialisierung der Quelle fehlgeschlagen: ${(error as Error).message}`)),
       channels.initialize(),
@@ -97,7 +106,9 @@ export class Runtime {
     if (this.tickBusy) return;
     this.tickBusy = true;
     try {
-      const { adapter, channels, epg, credentials, configStore, logger } = this.deps;
+      const { channels, epg, configStore, logger } = this.deps;
+      const adapter = this.deps.source.adapter;
+      const credentials = this.deps.source.credentials;
       const status = adapter.getStatus();
       const now = Date.now();
       const config = configStore.get();
@@ -110,7 +121,8 @@ export class Runtime {
         this.lastObservedState = status.state;
         if (status.state === 'error' && isRetryableConnectionError(status.lastErrorCode) && now >= this.nextConnectRetryAt) {
           const info = await credentials.info().catch(() => ({ configured: false }));
-          if (info.configured) {
+          // MagentaTV nutzt eine gespeicherte Sitzung statt eines Credential-Stores.
+          if (info.configured || adapter.kind === 'magenta') {
             this.nextConnectRetryAt = now + this.connectBackoffMs;
             this.connectBackoffMs = Math.min(this.connectBackoffMs * 2, 10 * 60_000);
             logger.info('runtime', `Erneuter Verbindungsversuch zu ${providerName}.`);

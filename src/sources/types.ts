@@ -25,6 +25,12 @@ export interface SourceAdapter {
   getStatus(): ProviderStatus;
   connect(options?: ConnectOptions): Promise<void>;
   disconnect(): Promise<void>;
+  /**
+   * Temporäre Deaktivierung beim Quellenwechsel: laufende Aktivitäten
+   * stoppen, gespeicherte Anmeldedaten aber behalten (anders als
+   * `disconnect()`, das auch die gespeicherte Sitzung löscht).
+   */
+  suspend?(): Promise<void>;
   fetchChannels(): Promise<RawChannelCatalog>;
   fetchGuide(start: number, end: number): Promise<Record<string, RawProgram[]>>;
   resolveLiveStream(request: StreamRequest, signal?: AbortSignal): Promise<ResolvedStream>;

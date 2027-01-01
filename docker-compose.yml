@@ -10,6 +10,9 @@ services:
     environment:
       - TZ=Europe/Berlin
       - TVPROXY_DATA_DIR=/app/data
+      # Startwert der Quelle (zattoo, magenta oder demo). In der Weboberfläche
+      # lässt sich die Quelle danach ohne Neustart wechseln:
+      # - TVPROXY_SOURCE=zattoo
       # Zugangsdaten können alternativ zur Weboberfläche aus der Umgebung kommen:
       # - TVPROXY_ZATTOO_EMAIL=deine@mail.de
       # - TVPROXY_ZATTOO_PASSWORD=dein-passwort

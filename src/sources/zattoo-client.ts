@@ -52,6 +52,7 @@ export interface ZattooClientOptions {
 interface RawResponse {
   status: number;
   body: unknown;
+  headers?: Headers;
 }
 
 interface RequestOptions {
@@ -195,7 +196,7 @@ export class ZattooClient {
         body = null;
       }
     }
-    return { status: response.status, body };
+    return { status: response.status, body, headers: response.headers };
   }
 
   private httpError(response: RawResponse, operation: string): AppError {
@@ -206,8 +207,19 @@ export class ZattooClient {
       return error;
     }
     if (status === 429) {
-      this.logger?.warn('zattoo', `${operation}:HTTP 429 (Rate-Limit)`);
-      return new AppError('RATE_LIMITED', 'Zattoo begrenzt gerade die Anfragen. Bitte später erneut versuchen.', 429, true);
+      this.logger?.warn('zattoo', `${operation}: HTTP 429 (Rate-Limit)`);
+      // `Retry-After` (Sekunden) bzw. HTTP-Datum respektieren, sonst 30 s pausieren.
+      const retryAfter = response.headers?.get('retry-after');
+      let retryAfterMs: number | undefined;
+      if (retryAfter) {
+        const seconds = Number(retryAfter);
+        if (Number.isFinite(seconds) && seconds >= 0) retryAfterMs = seconds * 1000;
+        else {
+          const when = Date.parse(retryAfter);
+          if (Number.isFinite(when)) retryAfterMs = Math.max(0, when - Date.now());
+        }
+      }
+      return new AppError('RATE_LIMITED', 'Zattoo begrenzt gerade die Anfragen. Bitte später erneut versuchen.', 429, true, retryAfterMs ?? 30_000);
     }
     if (status === 404) {
       return new AppError('NOT_FOUND', 'Die angeforderte Zattoo-Ressource ist nicht verfügbar.', 404);

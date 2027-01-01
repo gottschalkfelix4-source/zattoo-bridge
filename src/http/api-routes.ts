@@ -1,12 +1,11 @@
 import type { Express, NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { SettingsUpdateSchema, type ConfigStore } from '../config.js';
+import type { SourceKind } from '../domain/types.js';
 import { AppError } from '../errors.js';
-import type { Runtime } from '../runtime.js';
-import type { CredentialStore } from '../security/secret-box.js';
+import type { Runtime, SourceContext } from '../runtime.js';
 import type { ChannelsService } from '../services/channels-service.js';
 import type { EpgService } from '../services/epg-service.js';
-import type { SourceAdapter } from '../sources/types.js';
 import type { MagentaAdapter } from '../sources/magenta-adapter.js';
 import type { FfmpegRunner } from '../streaming/ffmpeg.js';
 import type { TunerManager } from '../streaming/tuners.js';
@@ -14,17 +13,21 @@ import type { Logger } from '../util/logger.js';
 import { APP_NAME, APP_VERSION } from '../version.js';
 import { getBaseUrl, joinUrl } from './base-url.js';
 
+/** Quellen-Kontext mit Laufzeit-Wechsel: Alle Getter liefern die aktuelle Quelle. */
+export interface ApiSourceContext extends SourceContext {
+  readonly magentaAdapter: MagentaAdapter | null;
+  switchSource(kind: SourceKind): Promise<void>;
+}
+
 export interface ApiRouteDeps {
   configStore: ConfigStore;
-  credentials: CredentialStore;
-  adapter: SourceAdapter;
+  source: ApiSourceContext;
   channels: ChannelsService;
   epg: EpgService;
   tuners: TunerManager;
   ffmpeg: FfmpegRunner;
   runtime: Runtime;
   logger: Logger;
-  sourceKind: 'zattoo' | 'magenta' | 'demo';
 }
 
 const ChannelToggleSchema = z.object({ enabled: z.boolean() }).strict();
@@ -40,10 +43,13 @@ const OtpRequestSchema = z.object({
 const OtpCodeSchema = z.object({
   otp: z.string().trim().min(1).max(20),
 }).strict();
+const SourceSchema = z.object({
+  source: z.enum(['zattoo', 'magenta', 'demo']),
+}).strict();
 
 type AsyncHandler = (req: Request, res: Response, next: NextFunction) => Promise<unknown>;
 
-function providerLabel(kind: 'zattoo' | 'magenta' | 'demo'): string {
+function providerLabel(kind: SourceKind): string {
   return kind === 'magenta' ? 'MagentaTV' : kind === 'demo' ? 'Demo' : 'Zattoo';
 }
 
@@ -68,6 +74,7 @@ function m3uAttr(value: string): string {
 
 function sanitizedSettings(config: Readonly<ReturnType<ConfigStore['get']>>): Record<string, unknown> {
   return {
+    source: config.source,
     friendlyName: config.friendlyName,
     tunerCount: config.tunerCount,
     qualityPreference: config.qualityPreference,
@@ -85,13 +92,27 @@ function sanitizedSettings(config: Readonly<ReturnType<ConfigStore['get']>>): Re
 }
 
 export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
-  const { configStore, credentials, adapter, channels, epg, tuners, ffmpeg, runtime, logger, sourceKind } = deps;
-  const magentaAdapter = sourceKind === 'magenta' ? (adapter as MagentaAdapter) : null;
+  const { configStore, source, channels, epg, tuners, ffmpeg, runtime, logger } = deps;
   const startedAt = new Date().toISOString();
 
   app.get('/healthz', (_req, res) => {
+    // Liveness: Prozess läuft. Für Readiness siehe /readyz.
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ ok: true, connection: adapter.getStatus().state, source: sourceKind, version: APP_VERSION });
+    res.json({ ok: true, connection: source.adapter.getStatus().state, source: source.kind, version: APP_VERSION });
+  });
+
+  app.get('/readyz', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const connection = source.adapter.getStatus();
+    const ffmpegStatus = ffmpeg.getStatus();
+    const ready = connection.state === 'connected' && ffmpegStatus.available;
+    res.status(ready ? 200 : 503).json({
+      ok: ready,
+      connection: connection.state,
+      source: source.kind,
+      ffmpeg: ffmpegStatus.available,
+      version: APP_VERSION,
+    });
   });
 
   app.get('/api/status', wrap(async (req, res) => {
@@ -103,13 +124,13 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
       app: {
         name: APP_NAME,
         version: APP_VERSION,
-        source: sourceKind,
-        demo: sourceKind === 'demo',
+        source: source.kind,
+        demo: source.kind === 'demo',
         startedAt,
       },
-      connection: adapter.getStatus(),
-      credentials: await credentials.info(),
-      ...(magentaAdapter ? { deviceLogin: magentaAdapter.getDeviceLoginInfo() } : {}),
+      connection: source.adapter.getStatus(),
+      credentials: await source.credentials.info(),
+      ...(source.magentaAdapter ? { deviceLogin: source.magentaAdapter.getDeviceLoginInfo() } : {}),
       channels: channels.getStats(),
       epg: epg.getMeta(),
       tuners: { ...tunerSummary, items: tuners.list() },
@@ -148,8 +169,8 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
   }));
 
   app.post('/api/channels/refresh', wrap(async (_req, res) => {
-    if (adapter.getStatus().state !== 'connected') {
-      throw new AppError('NOT_CONNECTED', `${providerLabel(sourceKind)} ist nicht verbunden. Bitte zuerst Zugangsdaten speichern bzw. Verbindung testen.`, 409);
+    if (source.adapter.getStatus().state !== 'connected') {
+      throw new AppError('NOT_CONNECTED', `${providerLabel(source.kind)} ist nicht verbunden. Bitte zuerst Zugangsdaten speichern bzw. Verbindung testen.`, 409);
     }
     await channels.refresh();
     runtime.kickSync();
@@ -157,8 +178,8 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
   }));
 
   app.post('/api/epg/refresh', wrap(async (_req, res) => {
-    if (adapter.getStatus().state !== 'connected') {
-      throw new AppError('NOT_CONNECTED', `${providerLabel(sourceKind)} ist nicht verbunden. Bitte zuerst Zugangsdaten speichern bzw. Verbindung testen.`, 409);
+    if (source.adapter.getStatus().state !== 'connected') {
+      throw new AppError('NOT_CONNECTED', `${providerLabel(source.kind)} ist nicht verbunden. Bitte zuerst Zugangsdaten speichern bzw. Verbindung testen.`, 409);
     }
     if (channels.getEnabledChannels().length === 0) {
       throw new AppError('NO_CHANNELS', 'Es sind keine Sender aktiviert. Bitte zuerst Sender auswählen.', 409);
@@ -179,24 +200,45 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
     res.json({ items: logger.recent(limit) });
   });
 
+  app.post('/api/source', wrap(async (req, res) => {
+    const body = validate(SourceSchema, req.body);
+    if (body.source === source.kind) {
+      res.json({ ok: true, source: body.source, connection: source.adapter.getStatus(), channels: channels.getStats(), epg: epg.getMeta() });
+      return;
+    }
+    // Erst wechseln, dann persistieren – schlägt der Wechsel fehl, bleibt die alte Quelle aktiv.
+    await source.switchSource(body.source);
+    await configStore.updateSettings({ source: body.source });
+    res.json({
+      ok: true,
+      source: body.source,
+      connection: source.adapter.getStatus(),
+      channels: channels.getStats(),
+      epg: epg.getMeta(),
+    });
+  }));
+
   app.patch('/api/settings', wrap(async (req, res) => {
     const patch = validate(SettingsUpdateSchema, req.body ?? {});
     const before = configStore.get();
     const updated = await configStore.updateSettings(patch);
 
+    if (updated.source !== before.source) {
+      await source.switchSource(updated.source);
+    }
     if (updated.ffmpegPath !== before.ffmpegPath) {
       await ffmpeg.check();
     }
-    if (updated.providerUrl !== before.providerUrl && sourceKind === 'zattoo') {
-      const info = await credentials.info();
+    if (updated.providerUrl !== before.providerUrl && source.kind === 'zattoo') {
+      const info = await source.credentials.info();
       if (info.configured) {
-        void adapter.connect()
+        void source.adapter.connect()
           .then(() => runtime.refreshAfterConnect())
           .catch((error) => logger.warn('runtime', `Verbindung nach Provider-Änderung fehlgeschlagen: ${(error as Error).message}`));
       }
     }
     if (updated.epgDays !== before.epgDays || updated.epgPastHours !== before.epgPastHours) {
-      if (adapter.getStatus().state === 'connected' && channels.getEnabledChannels().length > 0 && !epg.getMeta().refreshing) {
+      if (source.adapter.getStatus().state === 'connected' && channels.getEnabledChannels().length > 0 && !epg.getMeta().refreshing) {
         void epg.startRefresh().catch(() => undefined);
       }
     }
@@ -213,85 +255,90 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
   }));
 
   app.post('/api/credentials', wrap(async (req, res) => {
-    if (sourceKind === 'demo') {
+    if (source.kind === 'demo') {
       throw new AppError('DEMO_MODE', 'Im Demo-Modus werden keine Zugangsdaten benötigt.', 400);
     }
     const body = validate(CredentialsSchema, req.body);
     try {
-      await credentials.save(body);
+      await source.credentials.save(body);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === 'ENV_CREDENTIALS') throw new AppError('ENV_CREDENTIALS', (error as Error).message, 409);
       throw new AppError('CREDENTIAL_STORE', (error as Error).message, 500);
     }
-    await adapter.connect({ otp: body.otp });
+    await source.adapter.connect({ otp: body.otp });
     await runtime.refreshAfterConnect();
     res.json({
       ok: true,
-      connection: adapter.getStatus(),
+      connection: source.adapter.getStatus(),
       channels: channels.getStats(),
       epg: epg.getMeta(),
     });
   }));
 
   app.post('/api/credentials/otp', wrap(async (req, res) => {
-    if (sourceKind === 'demo') {
+    if (source.kind === 'demo') {
       throw new AppError('DEMO_MODE', 'Im Demo-Modus wird kein Bestätigungscode benötigt.', 400);
     }
-    const info = await credentials.info();
+    const info = await source.credentials.info();
     if (!info.configured) {
       throw new AppError('NO_CREDENTIALS', 'Es sind keine Zugangsdaten gespeichert.', 400);
     }
     const body = validate(OtpCodeSchema, req.body);
-    await adapter.connect({ otp: body.otp });
+    await source.adapter.connect({ otp: body.otp });
     await runtime.refreshAfterConnect();
     res.json({
       ok: true,
-      connection: adapter.getStatus(),
+      connection: source.adapter.getStatus(),
       channels: channels.getStats(),
       epg: epg.getMeta(),
     });
   }));
 
-  if (magentaAdapter) {
-    app.post('/api/connection/device/start', wrap(async (_req, res) => {
-      const info = await magentaAdapter.startDeviceLogin();
-      res.json({ ok: true, deviceLogin: info, connection: adapter.getStatus() });
-    }));
-
-    app.get('/api/connection/device/status', wrap(async (_req, res) => {
-      const info = await magentaAdapter.pollDeviceLogin();
-      if (info.status === 'completed') runtime.kickSync();
-      res.json({ deviceLogin: info, connection: adapter.getStatus() });
-    }));
-
-    app.post('/api/connection/device/cancel', wrap(async (_req, res) => {
-      const info = magentaAdapter.cancelDeviceLogin();
-      res.json({ ok: true, deviceLogin: info, connection: adapter.getStatus() });
-    }));
+  function requireMagentaAdapter(): MagentaAdapter {
+    if (!source.magentaAdapter) {
+      throw new AppError('WRONG_SOURCE', 'Der Geräte-Login ist nur bei der Quelle MagentaTV verfügbar.', 409);
+    }
+    return source.magentaAdapter;
   }
 
+  app.post('/api/connection/device/start', wrap(async (_req, res) => {
+    const info = await requireMagentaAdapter().startDeviceLogin();
+    res.json({ ok: true, deviceLogin: info, connection: source.adapter.getStatus() });
+  }));
+
+  app.get('/api/connection/device/status', wrap(async (_req, res) => {
+    const info = await requireMagentaAdapter().pollDeviceLogin();
+    if (info.status === 'completed') runtime.kickSync();
+    res.json({ deviceLogin: info, connection: source.adapter.getStatus() });
+  }));
+
+  app.post('/api/connection/device/cancel', wrap(async (_req, res) => {
+    const info = requireMagentaAdapter().cancelDeviceLogin();
+    res.json({ ok: true, deviceLogin: info, connection: source.adapter.getStatus() });
+  }));
+
   app.post('/api/connection/test', wrap(async (req, res) => {
-    if (sourceKind === 'demo') {
-      res.json({ ok: true, connection: adapter.getStatus() });
+    if (source.kind === 'demo') {
+      res.json({ ok: true, connection: source.adapter.getStatus() });
       return;
     }
-    const info = await credentials.info();
+    const info = await source.credentials.info();
     if (!info.configured) {
-      throw new AppError('NO_CREDENTIALS', `Es sind keine ${providerLabel(sourceKind)}-Zugangsdaten gespeichert.`, 400);
+      throw new AppError('NO_CREDENTIALS', `Es sind keine ${providerLabel(source.kind)}-Zugangsdaten gespeichert.`, 400);
     }
     const body = validate(OtpRequestSchema, req.body ?? {});
-    await adapter.connect({ otp: body.otp });
+    await source.adapter.connect({ otp: body.otp });
     runtime.kickSync();
-    res.json({ ok: true, connection: adapter.getStatus() });
+    res.json({ ok: true, connection: source.adapter.getStatus() });
   }));
 
   app.delete('/api/credentials', wrap(async (_req, res) => {
-    if (sourceKind === 'demo') {
+    if (source.kind === 'demo') {
       throw new AppError('DEMO_MODE', 'Im Demo-Modus gibt es keine Zugangsdaten.', 400);
     }
     try {
-      await credentials.clear();
+      await source.credentials.clear();
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENV_CREDENTIALS') {
         throw new AppError('ENV_CREDENTIALS', 'Zugangsdaten werden über Umgebungsvariablen vorgegeben und können nicht in der App gelöscht werden.', 409);
@@ -299,7 +346,7 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
       throw error;
     }
     tuners.stopAll();
-    await adapter.disconnect();
+    await source.adapter.disconnect();
     await Promise.all([channels.clearCache(), epg.clearCache()]);
     runtime.resetTimers();
     logger.info('runtime', 'Zugangsdaten gelöscht und lokale Caches geleert.');

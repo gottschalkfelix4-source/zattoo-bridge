@@ -59,6 +59,17 @@ export class FairPlayProxy {
     }
   }
 
+  /** Beendet den lokalen Proxy (z. B. beim Shutdown). */
+  close(): void {
+    this.entries.clear();
+    if (this.server) {
+      this.server.close();
+      this.server = null;
+    }
+    this.port = null;
+    this.starting = null;
+  }
+
   private async ensureServer(): Promise<number> {
     if (this.port !== null) return this.port;
     if (this.starting) return this.starting;

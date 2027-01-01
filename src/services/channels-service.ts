@@ -29,10 +29,10 @@ export class ChannelsService extends EventEmitter {
   private generation = 0;
 
   constructor(
-    private readonly adapter: SourceAdapter,
+    private adapter: SourceAdapter,
     private readonly configStore: ConfigStore,
     private readonly logger: Logger,
-    private readonly cacheFilePath: string,
+    private cacheFilePath: string,
   ) {
     super();
     this.configStore.on('changed', ({ changedKeys }) => {
@@ -42,6 +42,23 @@ export class ChannelsService extends EventEmitter {
         this.emit('changed');
       }
     });
+  }
+
+  /**
+   * Wechselt die Quelle ohne Neustart: brechende Abrufe der alten Quelle
+   * werden abgebrochen, der Cache der neuen Quelle geladen. Die Cache-Datei
+   * der alten Quelle bleibt erhalten, damit ein Wechsel zurück sie wiederfindet.
+   */
+  async switchSource(adapter: SourceAdapter, cacheFilePath: string): Promise<void> {
+    this.generation += 1;
+    this.refreshing = null;
+    this.adapter = adapter;
+    this.cacheFilePath = cacheFilePath;
+    this.rawCatalog = null;
+    this.channels = [];
+    this.numbers.clear();
+    this.lastError = null;
+    await this.initialize();
   }
 
   async initialize(): Promise<void> {

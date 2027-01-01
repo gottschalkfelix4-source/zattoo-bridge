@@ -11,22 +11,33 @@ export function escapeXml(value: unknown): string {
     .replace(/'/g, '&apos;');
 }
 
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function getFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = formatterCache.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    });
+    formatterCache.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 /**
  * Formatiert einen Unix-Zeitstempel als XMLTV-Zeit in der angegebenen Zeitzone,
  * inklusive korrektem Sommer-/Winterzeit-Offset, z. B. "20260701120000 +0200".
  */
 export function formatXmltvTime(unixSeconds: number, timeZone: string): string {
   const date = new Date(unixSeconds * 1000);
-  const formatter = new Intl.DateTimeFormat('en-GB', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  });
+  const formatter = getFormatter(timeZone);
   const parts = formatter.formatToParts(date);
   const values: Record<string, number> = {};
   for (const part of parts) {

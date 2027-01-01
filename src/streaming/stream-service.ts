@@ -7,6 +7,8 @@ import type { Logger } from '../util/logger.js';
 import type { FfmpegProcess, FfmpegRunner } from './ffmpeg.js';
 import type { TunerLease, TunerManager } from './tuners.js';
 
+const MAX_STREAM_RESTARTS = 3;
+
 function clientAddress(req: Request): string {
   const raw = req.ip || req.socket.remoteAddress || 'unbekannt';
   return raw.replace(/^::ffff:/, '');
@@ -22,19 +24,43 @@ function sendPlainError(res: Response, status: number, message: string): void {
 
 /**
  * Ein HTTP-Aufruf = ein Tuner = ein FFmpeg-Prozess = ein MPEG-TS-Stream.
- * Die Zattoo-URL wird erst hier, unmittelbar vor dem Start, aufgelöst.
+ * Die Quell-URL wird erst hier, unmittelbar vor dem Start, aufgelöst.
+ * Bricht FFmpeg nach dem ersten Datenblock ab, wird der Stream neu
+ * aufgelöst und gestartet, solange der Client verbunden ist.
  */
 export class StreamService {
   constructor(
     private readonly tuners: TunerManager,
-    private readonly adapter: SourceAdapter,
+    private adapter: SourceAdapter,
     private readonly ffmpeg: FfmpegRunner,
     private readonly configStore: ConfigStore,
     private readonly logger: Logger,
   ) {}
 
+  /** Quellenwechsel ohne Neustart: laufende Streams gehören zur alten Quelle und werden vorher gestoppt. */
+  setAdapter(adapter: SourceAdapter): void {
+    this.adapter = adapter;
+  }
+
   async handle(req: Request, res: Response, channel: Channel): Promise<void> {
     const client = clientAddress(req);
+
+    // Zuerst validieren, erst danach einen Tuner belegen – ungültige
+    // Anfragen dürfen keine Tuner blockieren.
+    if (!channel.eligible || !channel.enabled) {
+      sendPlainError(res, 404, 'Dieser Sender ist nicht aktiviert.');
+      return;
+    }
+    if (!channel.streamType || !channel.quality) {
+      sendPlainError(res, 409, 'Für diesen Sender ist kein klarer Stream verfügbar.');
+      return;
+    }
+    const ffmpegStatus = this.ffmpeg.getStatus();
+    if (!ffmpegStatus.available) {
+      sendPlainError(res, 503, 'FFmpeg ist nicht verfügbar. Bitte in den Einstellungen den FFmpeg-Pfad prüfen.');
+      return;
+    }
+
     const lease = this.tuners.acquire({
       channelId: channel.id,
       channelName: channel.name,
@@ -89,73 +115,84 @@ export class StreamService {
       }
     });
 
+    const waitDelay = (ms: number): Promise<void> => new Promise((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      controller.signal.addEventListener('abort', () => {
+        clearTimeout(timer);
+        resolve();
+      }, { once: true });
+    });
+
     try {
-      if (!channel.eligible || !channel.enabled) {
-        throw new AppError('CHANNEL_NOT_AVAILABLE', 'Dieser Sender ist nicht aktiviert.', 404);
-      }
-      if (!channel.streamType || !channel.quality) {
-        throw new AppError('CHANNEL_NOT_AVAILABLE', 'Für diesen Sender ist kein klarer Stream verfügbar.', 409);
-      }
-
-      const ffmpegStatus = this.ffmpeg.getStatus();
-      if (!ffmpegStatus.available) {
-        throw new AppError(
-          'FFMPEG_UNAVAILABLE',
-          'FFmpeg ist nicht verfügbar. Bitte in den Einstellungen den FFmpeg-Pfad prüfen.',
-          503,
+      let attempts = 0;
+      while (!controller.signal.aborted && !res.destroyed) {
+        attempts += 1;
+        const resolved = await this.adapter.resolveLiveStream(
+          { channelId: channel.id, quality: channel.quality, streamType: channel.streamType },
+          controller.signal,
         );
-      }
+        if (controller.signal.aborted) throw new AppError('ABORTED', 'Der Stream wurde beendet.', 499);
+        lease.setStreamType(resolved.streamType);
+        if (attempts === 1) lease.setStage('starting');
 
-      const resolved = await this.adapter.resolveLiveStream(
-        { channelId: channel.id, quality: channel.quality, streamType: channel.streamType },
-        controller.signal,
-      );
-      if (controller.signal.aborted) throw new AppError('ABORTED', 'Der Stream wurde beendet.', 499);
-      lease.setStreamType(resolved.streamType);
-      lease.setStage('starting');
+        const spawned = this.ffmpeg.start(resolved);
+        process = spawned;
+        const timeoutMs = this.configStore.get().streamStartTimeoutSec * 1000;
+        const exitPromise = new Promise<{ code: number | null; signal: NodeJS.Signals | null; error: Error | null }>(
+          (resolve) => spawned.once('exit', resolve),
+        );
 
-      const spawned = this.ffmpeg.start(resolved);
-      process = spawned;
-      const timeoutMs = this.configStore.get().streamStartTimeoutSec * 1000;
+        let firstChunk: Buffer;
+        try {
+          firstChunk = await spawned.waitForFirstOutput(timeoutMs, controller.signal);
+        } catch (error) {
+          if (attempts === 1) throw error;
+          this.logger.warn('stream', `Tuner ${lease.tuner + 1}: Neustart von ${channel.name} fehlgeschlagen – ${spawned.failureSummary()}`);
+          terminateProcess();
+          break;
+        }
+        if (controller.signal.aborted || res.destroyed) throw new AppError('ABORTED', 'Der Stream wurde beendet.', 499);
 
-      spawned.once('exit', (info: { code: number | null; signal: NodeJS.Signals | null; error: Error | null }) => {
-        finalize();
-        if (!headersSent) return;
+        if (!headersSent) {
+          lease.setStage('streaming');
+          headersSent = true;
+          res.status(200);
+          res.setHeader('Content-Type', 'video/mp2t');
+          res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          res.setHeader('Pragma', 'no-cache');
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.flushHeaders();
+          this.logger.info('stream', `Tuner ${lease.tuner + 1}: ${channel.name} sendet MPEG-TS (${resolved.streamType}).`);
+        } else {
+          this.logger.info('stream', `Tuner ${lease.tuner + 1}: ${channel.name} wurde neu gestartet (Versuch ${attempts}).`);
+        }
+
+        bytes += firstChunk.length;
+        lease.addBytes(firstChunk.length);
+        res.write(firstChunk);
+        spawned.child.stdout?.on('data', (chunk: Buffer) => {
+          bytes += chunk.length;
+          lease.addBytes(chunk.length);
+        });
+        // end: false – die Antwort darf erst nach der letzten Restart-Runde geschlossen werden.
+        spawned.child.stdout?.pipe(res, { end: false });
+
+        const info = await exitPromise;
         const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
         const megabytes = (bytes / 1024 / 1024).toFixed(1);
-        if (controller.signal.aborted) {
+        if (controller.signal.aborted || res.destroyed) {
           this.logger.info('stream', `Tuner ${lease.tuner + 1}: ${channel.name} beendet (${elapsed}s, ${megabytes} MB).`);
-        } else if (info.code === 0) {
-          this.logger.info('stream', `Tuner ${lease.tuner + 1}: ${channel.name} regulär beendet (${elapsed}s, ${megabytes} MB).`);
-        } else {
-          this.logger.warn('stream', `Tuner ${lease.tuner + 1}: ${channel.name} unerwartet beendet (${elapsed}s, ${megabytes} MB, Exit ${info.code ?? 'unbekannt'}): ${spawned.failureSummary()}`);
+          break;
         }
-        if (!res.writableEnded && !res.destroyed) res.end();
-      });
-
-      const firstChunk = await spawned.waitForFirstOutput(timeoutMs, controller.signal);
-      if (controller.signal.aborted || res.destroyed) throw new AppError('ABORTED', 'Der Stream wurde beendet.', 499);
-
-      lease.setStage('streaming');
-      headersSent = true;
-      res.status(200);
-      res.setHeader('Content-Type', 'video/mp2t');
-      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-      res.setHeader('Pragma', 'no-cache');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.flushHeaders();
-
-      bytes += firstChunk.length;
-      lease.addBytes(firstChunk.length);
-      if (!res.write(firstChunk)) {
-        // Backpressure: Der Pipe-Mechanismus übernimmt das weitere Warten.
+        if (attempts > MAX_STREAM_RESTARTS) {
+          this.logger.warn('stream', `Tuner ${lease.tuner + 1}: ${channel.name} unerwartet beendet (${elapsed}s, ${megabytes} MB, Exit ${info.code ?? 'unbekannt'}): ${spawned.failureSummary()}`);
+          break;
+        }
+        this.logger.warn('stream', `Tuner ${lease.tuner + 1}: ${channel.name} unerwartet beendet (${elapsed}s, ${megabytes} MB) – starte neu.`);
+        await waitDelay(1000 * attempts);
       }
-      spawned.child.stdout?.on('data', (chunk: Buffer) => {
-        bytes += chunk.length;
-        lease.addBytes(chunk.length);
-      });
-      spawned.child.stdout?.pipe(res);
-      this.logger.info('stream', `Tuner ${lease.tuner + 1}: ${channel.name} sendet MPEG-TS (${resolved.streamType}).`);
+      finalize();
+      if (!res.writableEnded && !res.destroyed) res.end();
     } catch (error) {
       const aborted = controller.signal.aborted || res.destroyed;
       terminateProcess();
