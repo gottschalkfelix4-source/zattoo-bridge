@@ -49,6 +49,30 @@ describe('buildFfmpegArgs', () => {
     expect(args).not.toContain('-cenc_decryption_key');
   });
 
+  it('aktiviert HTTP-Reconnect-Optionen für Netzwerk-Streams, aber nicht für Demo', () => {
+    const httpArgs = buildFfmpegArgs({ url: 'https://cdn.example/live.m3u8', streamType: 'hls7', headers: {} });
+    expect(httpArgs).toContain('-reconnect');
+    expect(httpArgs).toContain('-reconnect_streamed');
+    expect(httpArgs).toContain('-rw_timeout');
+    const demoArgs = buildFfmpegArgs({ url: 'demo://test', streamType: 'demo', headers: {} });
+    expect(demoArgs).not.toContain('-reconnect');
+  });
+
+  it('setzt bei Neustarts Diskontinuität und fortlaufenden Zeitstempel', () => {
+    const args = buildFfmpegArgs(
+      { url: 'https://cdn.example/master.mpd', streamType: 'dash_widevine', headers: {} },
+      { discontinuity: true, outputTsOffsetSec: 123.456 },
+    );
+    expect(args).toContain('+resend_headers+initial_discontinuity');
+    const offsetIndex = args.indexOf('-output_ts_offset');
+    expect(offsetIndex).toBeGreaterThanOrEqual(0);
+    expect(args[offsetIndex + 1]).toBe('123.456');
+    const normal = buildFfmpegArgs({ url: 'https://cdn.example/live.m3u8', streamType: 'hls7', headers: {} });
+    expect(normal).toContain('+resend_headers');
+    expect(normal).not.toContain('+resend_headers+initial_discontinuity');
+    expect(normal).not.toContain('-output_ts_offset');
+  });
+
   it('wählt die beste DASH-Repräsentation für Video und Audio', () => {
     const args = buildFfmpegArgs({
       url: 'https://cdn.example/master.mpd',

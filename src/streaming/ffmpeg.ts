@@ -12,7 +12,14 @@ export interface FfmpegStatus {
   error: string | null;
 }
 
-export function buildFfmpegArgs(stream: ResolvedStream): string[] {
+export interface FfmpegStartOptions {
+  /** Kennzeichnet den ersten Paketen eine Diskontinuität (nach Stream-Neustart). */
+  discontinuity?: boolean;
+  /** Setzt den MPEG-TS-Zeitstempel fort, damit Spieler nach einem Neustart nicht zurückspringen. */
+  outputTsOffsetSec?: number;
+}
+
+export function buildFfmpegArgs(stream: ResolvedStream, options: FfmpegStartOptions = {}): string[] {
   if (stream.streamType === 'demo' || stream.url.startsWith('demo://')) {
     return [
       '-hide_banner', '-loglevel', 'warning', '-nostdin', '-re',
@@ -42,6 +49,16 @@ export function buildFfmpegArgs(stream: ResolvedStream): string[] {
       args.push('-cenc_decryption_keys', keyDict);
     }
   }
+  // HTTP-Eingaben robuster gegen Abrisse/Zeitüberschreitungen machen; FFmpeg
+  // versucht dann selbst kurz zu reconnecten, bevor der Watchdog neu startet.
+  if (/^https?:\/\//i.test(stream.url)) {
+    args.push(
+      '-reconnect', '1',
+      '-reconnect_streamed', '1',
+      '-reconnect_delay_max', '5',
+      '-rw_timeout', '15000000',
+    );
+  }
   args.push(
     '-analyzeduration', '3000000',
     '-probesize', '3000000',
@@ -49,7 +66,12 @@ export function buildFfmpegArgs(stream: ResolvedStream): string[] {
     '-map', stream.videoStreamIndex !== undefined ? `0:v:${stream.videoStreamIndex}?` : '0:v:0?',
     '-map', stream.audioStreamIndex !== undefined ? `0:a:${stream.audioStreamIndex}?` : '0:a:0?',
     '-c', 'copy',
-    '-mpegts_flags', '+resend_headers',
+  );
+  if (options.outputTsOffsetSec !== undefined && Number.isFinite(options.outputTsOffsetSec) && options.outputTsOffsetSec > 0) {
+    args.push('-output_ts_offset', options.outputTsOffsetSec.toFixed(3));
+  }
+  args.push(
+    '-mpegts_flags', options.discontinuity ? '+resend_headers+initial_discontinuity' : '+resend_headers',
     '-f', 'mpegts',
     'pipe:1',
   );
@@ -310,9 +332,9 @@ export class FfmpegRunner {
     return this.getStatus();
   }
 
-  start(stream: ResolvedStream): FfmpegProcess {
+  start(stream: ResolvedStream, options: FfmpegStartOptions = {}): FfmpegProcess {
     const executable = this.getExecutable();
-    const args = buildFfmpegArgs(stream);
+    const args = buildFfmpegArgs(stream, options);
     const child = spawn(executable, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     return new FfmpegProcess(child, executable);
   }

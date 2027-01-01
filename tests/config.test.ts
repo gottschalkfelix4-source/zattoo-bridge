@@ -60,10 +60,11 @@ describe('ConfigStore: Quelle', () => {
     const { writeFile } = await import('node:fs/promises');
     await writeFile(path.join(dir, 'config.json'), JSON.stringify({ source: 'zattoo', tunerCount: 3, friendlyName: 'Alt' }));
     const store = await ConfigStore.load(dir);
-    expect(store.get()).toMatchObject({ version: CURRENT_CONFIG_VERSION, tunerCount: 3, friendlyName: 'Alt', channelQuality: {} });
-    const raw = JSON.parse(await readFile(path.join(dir, 'config.json'), 'utf8')) as { version: number; channelQuality: Record<string, string> };
+    expect(store.get()).toMatchObject({ version: CURRENT_CONFIG_VERSION, tunerCount: 3, friendlyName: 'Alt', channelQuality: {}, streamStallTimeoutSec: 20 });
+    const raw = JSON.parse(await readFile(path.join(dir, 'config.json'), 'utf8')) as { version: number; channelQuality: Record<string, string>; streamStallTimeoutSec: number };
     expect(raw.version).toBe(CURRENT_CONFIG_VERSION);
     expect(raw.channelQuality).toEqual({});
+    expect(raw.streamStallTimeoutSec).toBe(20);
   });
 
   it('speichert und entfernt Qualitäts-Overrides pro Sender', async () => {

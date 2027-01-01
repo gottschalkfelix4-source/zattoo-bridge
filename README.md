@@ -23,7 +23,7 @@ Eine lokale Anwendung, die ein **eigenes Zattoo-Abo** als **HDHomeRun-Netzwerktu
 - **Qualität pro Sender:** Optional lässt sich in der Senderliste für einzelne Sender HD, SD oder die beste Qualität erzwingen – unabhängig von der globalen Einstellung.
 - **Stream-Selbsttest in der Oberfläche:** Pro Sender testet die Bridge Auflösung und FFmpeg-Start kurz an und zeigt Stream-Typ, Dauer und ersten Datenblock (belegt dafür kurz einen Tuner).
 - **Diagnose & Betrieb:** Optionaler Token-Schutz nur für `/api/*`, Rate-Limit für Anmeldeversuche, rotierende Logdatei mit Download, `/metrics` für Prometheus, Backup/Restore der Einstellungen ohne Geheimnisse, automatische `config.json`-Migrationen und optionale HDHomeRun-UDP-Discovery.
-- **Stream-Stabilität:** Bricht FFmpeg mitten im Stream ab, löst die Bridge den Stream neu auf und startet ihn bis zu dreimal neu; Restarts und Fehler erscheinen in `/api/status`.
+- **Stream-Stabilität:** Bricht FFmpeg mitten im Stream ab oder liefert es länger keine neuen Daten mehr (Stall-Watchdog, standardmäßig 20 s), löst die Bridge die Quelle neu auf und startet den Stream mit fortlaufendem MPEG-TS-Zeitstempel und Diskontinuitäts-Kennzeichnung neu – Spieler wiederholen so keine kurzen Abschnitte. Schnell aufeinanderfolgende Fehlschläge werden mit Backoff (1–30 s) behandelt; nach 5 schnellen Fehlschlägen endet der Stream, damit der Client sauber neu verbindet. Restarts und Fehler erscheinen in `/api/status`.
 - **Deutsche Weboberfläche** für Übersicht, Sender, EPG, HDHomeRun und Einstellungen – responsive, ohne externe CDN-Abhängigkeiten.
 - **Demo-Modus** mit synthetischen Sendern, EPG und Teststream, um Oberfläche und Endpunkte ohne Zattoo-Konto auszuprobieren.
 - **Sicherheit**: Zugangsdaten werden lokal mit AES-256-GCM verschlüsselt, Passwörter und Cookies verlassen den Server nicht, Logs redigieren URLs und Tokens.
@@ -234,6 +234,7 @@ VLC, Kodi oder andere IPTV-Clients können die M3U-Playlist sowie die XMLTV-URL 
 | Aktualisierungsintervalle | Senderliste (5–1440 Min.), EPG (10–1440 Min.) |
 | Zeitzone | Bestimmt die XMLTV-Zeitstempel inklusive Sommer-/Winterzeit |
 | Stream-Start-Timeout | 5–90 Sekunden Wartezeit auf die ersten FFmpeg-Daten |
+| Stall-Timeout | 5–120 Sekunden ohne neue Stream-Daten, bis der Watchdog den Stream neu startet (Standard: 20 s) |
 | FFmpeg-Pfad | Executable oder vollständiger Pfad |
 | Zattoo-Provider-URL | Standard `https://zattoo.com`; nur für Whitelabel-Anbieter ändern |
 | Öffentliche Basis-URL | Optional, z. B. `http://192.168.1.20:8300` oder Reverse-Proxy-Adresse |
@@ -349,7 +350,7 @@ Dieses Projekt ist kein offizielles Zattoo-Produkt. Die Nutzung erfolgt auf eige
 
 ```bash
 npm run typecheck        # TypeScript-Prüfung
-npm test                 # 98 automatisierte Tests (nur Mocks und Demo-Modus, keine echten Logins)
+npm test                 # 101 automatisierte Tests (nur Mocks und Demo-Modus, keine echten Logins)
 npm run build            # Produktions-Build nach dist/
 npm run dev              # Entwicklungsserver mit Neuladen
 ```

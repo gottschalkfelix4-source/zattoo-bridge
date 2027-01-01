@@ -105,6 +105,7 @@ function sanitizedSettings(config: Readonly<ReturnType<ConfigStore['get']>>): Re
     ffmpegPath: config.ffmpegPath,
     providerUrl: config.providerUrl,
     streamStartTimeoutSec: config.streamStartTimeoutSec,
+    streamStallTimeoutSec: config.streamStallTimeoutSec,
     deviceId: config.deviceId,
   };
 }

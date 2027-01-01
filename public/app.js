@@ -850,6 +850,7 @@
                 <div class="form-row"><label for="setting-epg-refresh">EPG (Minuten)</label><input class="input" id="setting-epg-refresh" name="epgRefreshMinutes" type="number" min="10" max="1440" step="1" required><p class="field-hint">Wie oft der Programmführer erneuert wird.</p></div>
                 <div class="form-row"><label for="setting-timezone">Zeitzone für XMLTV</label><select class="select" id="setting-timezone" name="timezone"></select><p class="field-hint">Zeiten werden mit passendem UTC-Offset geschrieben.</p></div>
                 <div class="form-row"><label for="setting-stream-timeout">Stream-Start-Timeout (Sekunden)</label><input class="input" id="setting-stream-timeout" name="streamStartTimeoutSec" type="number" min="5" max="90" step="1" required><p class="field-hint">Maximale Wartezeit auf die ersten FFmpeg-Daten.</p></div>
+                <div class="form-row"><label for="setting-stall-timeout">Stall-Timeout (Sekunden)</label><input class="input" id="setting-stall-timeout" name="streamStallTimeoutSec" type="number" min="5" max="120" step="1" required><p class="field-hint">Kommen so lange keine neuen Stream-Daten, gilt der Stream als hängend und wird automatisch neu gestartet.</p></div>
               </div>
               <p class="hint">Die Tuner-Anzahl sowie der Gerätename werden separat auf der HDHomeRun-Seite geändert.</p>
             </section>
@@ -1036,6 +1037,7 @@
     setValue('channelRefreshMinutes', settings.channelRefreshMinutes);
     setValue('epgRefreshMinutes', settings.epgRefreshMinutes);
     setValue('streamStartTimeoutSec', settings.streamStartTimeoutSec);
+    setValue('streamStallTimeoutSec', settings.streamStallTimeoutSec);
     setValue('ffmpegPath', settings.ffmpegPath);
     setValue('providerUrl', settings.providerUrl);
     setValue('publicUrl', settings.publicUrl || '');
@@ -2208,6 +2210,7 @@
       epgRefreshMinutes: Number(data.get('epgRefreshMinutes')),
       timezone: String(data.get('timezone') || 'Europe/Berlin'),
       streamStartTimeoutSec: Number(data.get('streamStartTimeoutSec')),
+      streamStallTimeoutSec: Number(data.get('streamStallTimeoutSec')),
       ffmpegPath: String(data.get('ffmpegPath') || '').trim(),
       providerUrl,
       publicUrl,

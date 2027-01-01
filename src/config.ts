@@ -17,7 +17,7 @@ const timezoneSchema = z.string().min(1).max(80).refine((value) => {
 const httpUrlSchema = z.string().trim().url().refine((value) => /^https?:\/\//i.test(value), 'Nur http(s)-URLs sind erlaubt');
 
 /** Aktuelle Version des `config.json`-Formats. Version 1 war unversioniert. */
-export const CURRENT_CONFIG_VERSION = 2;
+export const CURRENT_CONFIG_VERSION = 3;
 
 export const AppConfigSchema = z.object({
   version: z.number().int().min(1).max(CURRENT_CONFIG_VERSION),
@@ -40,6 +40,8 @@ export const AppConfigSchema = z.object({
   ffmpegPath: z.string().trim().min(1).max(500),
   providerUrl: httpUrlSchema,
   streamStartTimeoutSec: z.number().int().min(5).max(90),
+  /** Wenn so lange keine neuen Stream-Daten mehr kommen, gilt der Stream als hängend und wird neu gestartet. */
+  streamStallTimeoutSec: z.number().int().min(5).max(120),
 });
 
 export type AppConfig = z.infer<typeof AppConfigSchema>;
@@ -60,6 +62,7 @@ export const SettingsUpdateSchema = z
     ffmpegPath: z.string().trim().min(1).max(500),
     providerUrl: httpUrlSchema,
     streamStartTimeoutSec: z.number().int().min(5).max(90),
+    streamStallTimeoutSec: z.number().int().min(5).max(120),
     // Frühere Upscaling-Felder werden von alten, noch gecachten Oberflächen gesendet und ignoriert.
     upscaleTarget: z.enum(['off', '1080p', '1440p', '2160p']).optional(),
     upscaleEncoder: z.enum(['qsv', 'vaapi', 'software']).optional(),
@@ -93,6 +96,7 @@ function createDefaultConfig(initialSource: SourceKind = 'zattoo'): AppConfig {
     ffmpegPath: process.env.FFMPEG_PATH?.trim() || 'ffmpeg',
     providerUrl: 'https://zattoo.com',
     streamStartTimeoutSec: 25,
+    streamStallTimeoutSec: 20,
   };
 }
 
@@ -119,6 +123,10 @@ function migrateConfig(raw: Record<string, unknown>, defaults: AppConfig): Recor
   if (version < 2) {
     merged.version = 2;
     if (merged.channelQuality === undefined || merged.channelQuality === null) merged.channelQuality = {};
+  }
+  if (version < 3) {
+    merged.version = 3;
+    if (merged.streamStallTimeoutSec === undefined || merged.streamStallTimeoutSec === null) merged.streamStallTimeoutSec = defaults.streamStallTimeoutSec;
   }
   return merged;
 }
@@ -162,7 +170,7 @@ export class ConfigStore extends EventEmitter {
       candidate = defaults as unknown as Record<string, unknown>;
     } else if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
       const record = raw as Record<string, unknown>;
-      if (record.version !== CURRENT_CONFIG_VERSION || record.channelQuality === undefined) needsPersist = true;
+      if (record.version !== CURRENT_CONFIG_VERSION || record.channelQuality === undefined || record.streamStallTimeoutSec === undefined) needsPersist = true;
       candidate = migrateConfig(record, defaults);
     } else {
       throw new Error('config.json hat ein ungültiges Format.');

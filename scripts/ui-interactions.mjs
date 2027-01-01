@@ -143,6 +143,9 @@ try {
   // Quelle ohne Neustart wechseln (Zattoo ohne Zugangsdaten, keine Anmeldung) und zurück
   await page.selectOption('#setting-source', 'zattoo');
   await waitFor(async () => (await api('/api/status')).app.source === 'zattoo', 'Quelle Zattoo aktiv');
+  // Nach dem Quellenwechsel frisch laden, damit DOM und Event-Listener sicher neu aufgebaut sind.
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#setting-source');
   await page.waitForFunction(() => document.querySelector('#setting-source')?.value === 'zattoo');
   await page.selectOption('#setting-source', 'demo');
   await waitFor(async () => {
