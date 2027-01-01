@@ -49,27 +49,26 @@ describe('buildFfmpegArgs', () => {
     expect(args).not.toContain('-cenc_decryption_key');
   });
 
-  it('aktiviert HTTP-Reconnect- und HLS-Retry-Optionen, aber nicht für Demo', () => {
-    const httpArgs = buildFfmpegArgs({ url: 'https://cdn.example/live.m3u8', streamType: 'hls7', headers: {} });
-    expect(httpArgs).toContain('-reconnect');
-    expect(httpArgs).toContain('-reconnect_streamed');
-    expect(httpArgs).toContain('-reconnect_on_network_error');
-    expect(httpArgs).toContain('-reconnect_on_http_error');
-    expect(httpArgs).toContain('-rw_timeout');
-    expect(httpArgs).toContain('-seg_max_retry');
-    expect(httpArgs[httpArgs.indexOf('-seg_max_retry') + 1]).toBe('20');
+  it('aktiviert HLS-Retry nur für HLS und lässt DASH bei den bewährten Standardoptionen', () => {
+    const hlsArgs = buildFfmpegArgs({ url: 'https://cdn.example/live.m3u8', streamType: 'hls7', headers: {} });
+    expect(hlsArgs).toContain('-seg_max_retry');
+    expect(hlsArgs[hlsArgs.indexOf('-seg_max_retry') + 1]).toBe('20');
+
     const dashArgs = buildFfmpegArgs({ url: 'https://cdn.example/master.mpd', streamType: 'dash_widevine', headers: {} });
     expect(dashArgs).not.toContain('-seg_max_retry');
+    // DASH exakt wie im bewährten alten Image: keine zusätzlichen Mux-/Reconnect-Optionen.
+    expect(dashArgs).toEqual([
+      '-hide_banner', '-loglevel', 'warning', '-nostdin', '-fflags', '+genpts',
+      '-analyzeduration', '3000000', '-probesize', '3000000',
+      '-i', 'https://cdn.example/master.mpd',
+      '-map', '0:v:0?', '-map', '0:a:0?', '-c', 'copy',
+      '-mpegts_flags', '+resend_headers', '-f', 'mpegts', 'pipe:1',
+    ]);
+    for (const option of ['-reconnect', '-rw_timeout', '-flush_packets', '-muxdelay', '-muxpreload', '-max_interleave_delta']) {
+      expect(dashArgs).not.toContain(option);
+    }
     const demoArgs = buildFfmpegArgs({ url: 'demo://test', streamType: 'demo', headers: {} });
     expect(demoArgs).not.toContain('-reconnect');
-  });
-
-  it('hält die MPEG-TS-Ausgabe latenzarm und gleichmäßig (flush/muxdelay)', () => {
-    const args = buildFfmpegArgs({ url: 'https://cdn.example/master.mpd', streamType: 'dash_widevine', headers: {} });
-    expect(args).toContain('-flush_packets');
-    expect(args).toContain('-muxdelay');
-    expect(args).toContain('-muxpreload');
-    expect(args).toContain('-max_interleave_delta');
   });
 
   it('setzt bei Neustarts Diskontinuität und fortlaufenden Zeitstempel', () => {

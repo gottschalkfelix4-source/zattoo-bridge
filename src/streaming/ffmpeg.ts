@@ -49,21 +49,11 @@ export function buildFfmpegArgs(stream: ResolvedStream, options: FfmpegStartOpti
       args.push('-cenc_decryption_keys', keyDict);
     }
   }
-  // HTTP-Eingaben robuster gegen Abrisse/Zeitüberschreitungen machen; FFmpeg
-  // versucht dann selbst kurz zu reconnecten, bevor der Watchdog neu startet.
-  if (/^https?:\/\//i.test(stream.url)) {
-    args.push(
-      '-reconnect', '1',
-      '-reconnect_streamed', '1',
-      '-reconnect_on_network_error', '1',
-      '-reconnect_on_http_error', '404,408,429,500,502,503,504',
-      '-reconnect_max_retries', '4',
-      '-reconnect_delay_max', '4',
-      '-rw_timeout', '15000000',
-    );
-  }
   // HLS-Demuxer: Standard ist seg_max_retry=0, d. h. ein einzelnes fehlendes
   // Segment lässt FFmpeg sofort abbrechen. Mehr Versuche glätten kurze Hänger.
+  // DASH-Streams (MagentaTV/Zattoo) bleiben bewusst bei den bewährten
+  // Standardoptionen – zusätzliche Reconnect-/Mux-Optionen führten dort zu
+  // Mikro-Aussetzern.
   const isHls = /^hls/i.test(stream.streamType) || /\.m3u8(\?|$)/i.test(stream.url);
   if (isHls) {
     args.push('-seg_max_retry', '20');
@@ -80,12 +70,6 @@ export function buildFfmpegArgs(stream: ResolvedStream, options: FfmpegStartOpti
     args.push('-output_ts_offset', options.outputTsOffsetSec.toFixed(3));
   }
   args.push(
-    // Pufferung klein halten und Pakete sofort ausliefern, damit der Client
-    // gleichmäßig Daten bekommt statt in Schüben.
-    '-muxdelay', '0',
-    '-muxpreload', '0',
-    '-max_interleave_delta', '2000000',
-    '-flush_packets', '1',
     '-mpegts_flags', options.discontinuity ? '+resend_headers+initial_discontinuity' : '+resend_headers',
     '-f', 'mpegts',
     'pipe:1',

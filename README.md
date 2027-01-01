@@ -25,7 +25,7 @@ Eine lokale Anwendung, die ein **eigenes Zattoo-Abo** als **HDHomeRun-Netzwerktu
 - **Statistik-Dashboard:** Eigener Menüpunkt „Statistik“ mit Laufzeit, Streams gesamt/aktiv, Neustarts, übertragener Datenmenge, aktueller/Peak-Bandbreite, Bandbreiten- und Tuner-Verlauf der letzten Stunde als Diagramm, Top-Sendern, Tageswerten der letzten 30 Tage, System-/Quelleninfos, Log-Level-Zählern und letzten Warnungen/Fehlern. Lifetime-Werte werden in `data/stats.json` persistiert.
 - **Diagnose & Betrieb:** Optionaler Token-Schutz nur für `/api/*`, Rate-Limit für Anmeldeversuche, rotierende Logdatei mit Download, `/metrics` für Prometheus, Backup/Restore der Einstellungen ohne Geheimnisse, automatische `config.json`-Migrationen und optionale HDHomeRun-UDP-Discovery.
 - **Stream-Stabilität:** Bricht FFmpeg mitten im Stream ab oder liefert es länger keine neuen Daten mehr (Stall-Watchdog, standardmäßig 20 s), löst die Bridge die Quelle neu auf und startet den Stream mit fortlaufendem MPEG-TS-Zeitstempel und Diskontinuitäts-Kennzeichnung neu – Spieler wiederholen so keine kurzen Abschnitte. Der erste Neustart erfolgt nach 250 ms, danach mit Backoff (1–30 s); nach 5 schnellen Fehlschlägen endet der Stream, damit der Client sauber neu verbindet. Restarts und Fehler erscheinen in `/api/status`.
-- **Engine-Tuning gegen Ruckler:** HLS-Demuxer mit `seg_max_retry=20` (Standard wäre 0), HTTP-Reconnect inkl. Retry bei 404/408/429/5xx, latenzarme MPEG-TS-Ausgabe (`muxdelay 0`, `flush_packets 1`, begrenztes Interleaving), TCP `noDelay`/Keepalive. Schwere Arbeiten (XMLTV-Erzeugung, gzip, EPG-Cache) laufen asynchron mit Event-Loop-Yields bzw. im libuv-Threadpool, damit aktive Streams nicht durch den Node-Hauptthread ins Stocken geraten.
+- **Engine-Stabilität:** Der normale DASH-Stream-Pfad (MagentaTV/Zattoo) nutzt exakt die bewährten FFmpeg-Standardoptionen wie im früheren dedizierten MagentaTV-Image – zusätzliche Reconnect-/Mux-Optionen hatten dort Mikro-Aussetzer verursacht und sind entfernt. HLS-Streams erhalten `seg_max_retry=20` (Standard wäre 0). Schwere Arbeiten (XMLTV-Erzeugung, gzip, EPG-Cache) laufen asynchron mit Event-Loop-Yields bzw. im libuv-Threadpool, damit aktive Streams nicht durch den Node-Hauptthread ins Stocken geraten.
 - **Deutsche Weboberfläche** für Übersicht, Sender, EPG, HDHomeRun und Einstellungen – responsive, ohne externe CDN-Abhängigkeiten.
 - **Demo-Modus** mit synthetischen Sendern, EPG und Teststream, um Oberfläche und Endpunkte ohne Zattoo-Konto auszuprobieren.
 - **Sicherheit**: Zugangsdaten werden lokal mit AES-256-GCM verschlüsselt, Passwörter und Cookies verlassen den Server nicht, Logs redigieren URLs und Tokens.
@@ -352,7 +352,7 @@ Dieses Projekt ist kein offizielles Zattoo-Produkt. Die Nutzung erfolgt auf eige
 
 ```bash
 npm run typecheck        # TypeScript-Prüfung
-npm test                 # 106 automatisierte Tests (nur Mocks und Demo-Modus, keine echten Logins)
+npm test                 # 105 automatisierte Tests (nur Mocks und Demo-Modus, keine echten Logins)
 npm run build            # Produktions-Build nach dist/
 npm run dev              # Entwicklungsserver mit Neuladen
 ```

@@ -248,13 +248,6 @@ export class StreamService {
             res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
             res.setHeader('Pragma', 'no-cache');
             res.setHeader('X-Content-Type-Options', 'nosniff');
-            // Latenzarme, stabile TCP-Verbindung zum Client.
-            try {
-              res.socket?.setNoDelay(true);
-              res.socket?.setKeepAlive(true, 30_000);
-            } catch {
-              // Socket-Optionen sind optional.
-            }
             res.flushHeaders();
             this.logger.info('stream', `Tuner ${lease.tuner + 1}: ${channel.name} sendet MPEG-TS (${resolved.streamType}).`);
           } else {
