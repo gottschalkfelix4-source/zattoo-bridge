@@ -49,13 +49,27 @@ describe('buildFfmpegArgs', () => {
     expect(args).not.toContain('-cenc_decryption_key');
   });
 
-  it('aktiviert HTTP-Reconnect-Optionen für Netzwerk-Streams, aber nicht für Demo', () => {
+  it('aktiviert HTTP-Reconnect- und HLS-Retry-Optionen, aber nicht für Demo', () => {
     const httpArgs = buildFfmpegArgs({ url: 'https://cdn.example/live.m3u8', streamType: 'hls7', headers: {} });
     expect(httpArgs).toContain('-reconnect');
     expect(httpArgs).toContain('-reconnect_streamed');
+    expect(httpArgs).toContain('-reconnect_on_network_error');
+    expect(httpArgs).toContain('-reconnect_on_http_error');
     expect(httpArgs).toContain('-rw_timeout');
+    expect(httpArgs).toContain('-seg_max_retry');
+    expect(httpArgs[httpArgs.indexOf('-seg_max_retry') + 1]).toBe('20');
+    const dashArgs = buildFfmpegArgs({ url: 'https://cdn.example/master.mpd', streamType: 'dash_widevine', headers: {} });
+    expect(dashArgs).not.toContain('-seg_max_retry');
     const demoArgs = buildFfmpegArgs({ url: 'demo://test', streamType: 'demo', headers: {} });
     expect(demoArgs).not.toContain('-reconnect');
+  });
+
+  it('hält die MPEG-TS-Ausgabe latenzarm und gleichmäßig (flush/muxdelay)', () => {
+    const args = buildFfmpegArgs({ url: 'https://cdn.example/master.mpd', streamType: 'dash_widevine', headers: {} });
+    expect(args).toContain('-flush_packets');
+    expect(args).toContain('-muxdelay');
+    expect(args).toContain('-muxpreload');
+    expect(args).toContain('-max_interleave_delta');
   });
 
   it('setzt bei Neustarts Diskontinuität und fortlaufenden Zeitstempel', () => {

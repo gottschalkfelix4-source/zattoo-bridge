@@ -522,27 +522,25 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
     res.json({ ok: true, stopped });
   });
 
-  // XMLTV / M3U für Medienserver
-  const sendXml = (req: Request, res: Response): void => {
+  // XMLTV / M3U für Medienserver (asynchron erzeugt, damit Streams nicht blockieren)
+  app.get(['/epg.xml', '/xmltv.xml', '/guide.xml'], wrap(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.setHeader('Vary', 'Accept-Encoding');
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
     if (req.acceptsEncodings('gzip') === 'gzip' || /\bgzip\b/i.test(String(req.headers['accept-encoding'] ?? ''))) {
       res.setHeader('Content-Encoding', 'gzip');
-      res.send(epg.getXmltvGzip());
+      res.send(await epg.getXmltvGzipAsync());
       return;
     }
-    res.send(epg.getXmltv());
-  };
-  app.get(['/epg.xml', '/xmltv.xml', '/guide.xml'], sendXml);
+    res.send(await epg.getXmltvAsync());
+  }));
 
-  const sendXmlGz = (_req: Request, res: Response): void => {
+  app.get(['/epg.xml.gz', '/xmltv.xml.gz', '/guide.xml.gz'], wrap(async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.setHeader('Content-Type', 'application/gzip');
     res.setHeader('Content-Disposition', 'inline; filename="epg.xml.gz"');
-    res.send(epg.getXmltvGzip());
-  };
-  app.get(['/epg.xml.gz', '/xmltv.xml.gz', '/guide.xml.gz'], sendXmlGz);
+    res.send(await epg.getXmltvGzipAsync());
+  }));
 
   app.get('/playlist.m3u', (req, res) => {
     const config = configStore.get();

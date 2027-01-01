@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { EventEmitter } from 'node:events';
+import { gunzipSync } from 'node:zlib';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -151,6 +152,19 @@ describe('EpgService', () => {
     expect(withoutChannels).not.toContain('<programme ');
     ctx.setEnabled(true);
     expect(ctx.service.getXmltv().toString('utf8')).toBe(xml);
+  });
+
+  it('erzeugt XMLTV und gzip asynchron mit identischem Inhalt', async () => {
+    const ctx = await setup();
+    await ctx.service.initialize();
+    await ctx.service.refresh();
+    const syncXml = ctx.service.getXmltv().toString('utf8');
+    const asyncXml = (await ctx.service.getXmltvAsync()).toString('utf8');
+    expect(asyncXml).toBe(syncXml);
+    const gz = await ctx.service.getXmltvGzipAsync();
+    expect(gunzipSync(gz).toString('utf8')).toBe(syncXml);
+    // Zweiter Aufruf kommt aus dem Cache.
+    expect(await ctx.service.getXmltvGzipAsync()).toBe(gz);
   });
 
   it('behält bei einem fehlgeschlagenen Zeitfenster die alten Einträge und meldet die Unvollständigkeit', async () => {

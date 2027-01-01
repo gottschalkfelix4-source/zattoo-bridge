@@ -248,6 +248,13 @@ export class StreamService {
             res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
             res.setHeader('Pragma', 'no-cache');
             res.setHeader('X-Content-Type-Options', 'nosniff');
+            // Latenzarme, stabile TCP-Verbindung zum Client.
+            try {
+              res.socket?.setNoDelay(true);
+              res.socket?.setKeepAlive(true, 30_000);
+            } catch {
+              // Socket-Optionen sind optional.
+            }
             res.flushHeaders();
             this.logger.info('stream', `Tuner ${lease.tuner + 1}: ${channel.name} sendet MPEG-TS (${resolved.streamType}).`);
           } else {
@@ -346,8 +353,12 @@ export class StreamService {
           break;
         }
         lease.addRestart(failureText);
-        const delay = Math.min(MAX_RESTART_DELAY_MS, 1000 * 2 ** Math.max(0, consecutiveFailures - 1));
-        this.logger.warn('stream', `Tuner ${lease.tuner + 1}: ${channel.name} startet in ${Math.round(delay / 1000)}s neu (${failureText}).`);
+        // Der erste Neustart passiert sofort (minimiert die Lücke), danach Backoff.
+        const delay = consecutiveFailures <= 1
+          ? 250
+          : Math.min(MAX_RESTART_DELAY_MS, 1000 * 2 ** Math.max(0, consecutiveFailures - 2));
+        const delayLabel = delay < 1000 ? `${delay} ms` : `${Math.round(delay / 1000)}s`;
+        this.logger.warn('stream', `Tuner ${lease.tuner + 1}: ${channel.name} startet in ${delayLabel} neu (${failureText}).`);
         await waitDelay(delay);
       }
       finalize();

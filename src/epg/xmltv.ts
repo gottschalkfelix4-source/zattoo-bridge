@@ -67,60 +67,77 @@ export interface XmltvOptions {
   providerName?: string;
 }
 
-export function buildXmltv(options: XmltvOptions): string {
+function* xmltvLines(options: XmltvOptions): Generator<string, void, void> {
   const { channels, programsByChannel, timeZone } = options;
   const providerName = options.providerName ?? 'Zattoo';
   const generatedAt = options.generatedAt ?? new Date();
   const sortedChannels = [...channels].sort((a, b) => (a.number ?? 999999) - (b.number ?? 999999));
-  const lines: string[] = [
-    '<?xml version="1.0" encoding="UTF-8"?>',
-    '<!DOCTYPE tv SYSTEM "xmltv.dtd">',
-    `<tv generator-info-name="${escapeXml(providerName)} HDHomeRun Bridge" source-info-name="${escapeXml(providerName)}" date="${generatedAt.toISOString().slice(0, 10).replace(/-/g, '')}">`,
-  ];
+  yield '<?xml version="1.0" encoding="UTF-8"?>';
+  yield '<!DOCTYPE tv SYSTEM "xmltv.dtd">';
+  yield `<tv generator-info-name="${escapeXml(providerName)} HDHomeRun Bridge" source-info-name="${escapeXml(providerName)}" date="${generatedAt.toISOString().slice(0, 10).replace(/-/g, '')}">`;
 
   for (const channel of sortedChannels) {
-    lines.push(`  <channel id="${escapeXml(channel.id)}">`);
-    lines.push(`    <display-name lang="de">${escapeXml(channel.name)}</display-name>`);
-    if (channel.logoUrl) lines.push(`    <icon src="${escapeXml(channel.logoUrl)}"/>`);
-    lines.push('  </channel>');
+    yield `  <channel id="${escapeXml(channel.id)}">`;
+    yield `    <display-name lang="de">${escapeXml(channel.name)}</display-name>`;
+    if (channel.logoUrl) yield `    <icon src="${escapeXml(channel.logoUrl)}"/>`;
+    yield '  </channel>';
   }
 
   for (const channel of sortedChannels) {
     const programs = [...(programsByChannel.get(channel.id) ?? [])].sort((a, b) => a.start - b.start);
     for (const program of programs) {
       if (!program.title || program.stop <= program.start) continue;
-      lines.push(
-        `  <programme start="${formatXmltvTime(program.start, timeZone)}" stop="${formatXmltvTime(program.stop, timeZone)}" channel="${escapeXml(channel.id)}">`,
-      );
-      lines.push(`    <title lang="de">${escapeXml(program.title)}</title>`);
-      if (program.subtitle) lines.push(`    <sub-title lang="de">${escapeXml(program.subtitle)}</sub-title>`);
-      if (program.description) lines.push(`    <desc lang="de">${escapeXml(program.description)}</desc>`);
+      yield `  <programme start="${formatXmltvTime(program.start, timeZone)}" stop="${formatXmltvTime(program.stop, timeZone)}" channel="${escapeXml(channel.id)}">`;
+      yield `    <title lang="de">${escapeXml(program.title)}</title>`;
+      if (program.subtitle) yield `    <sub-title lang="de">${escapeXml(program.subtitle)}</sub-title>`;
+      if (program.description) yield `    <desc lang="de">${escapeXml(program.description)}</desc>`;
       if (program.categories.length > 0) {
         const categories = [...new Set(program.categories)].slice(0, 8);
-        for (const category of categories) lines.push(`    <category lang="de">${escapeXml(category)}</category>`);
+        for (const category of categories) yield `    <category lang="de">${escapeXml(category)}</category>`;
       }
       const hasEpisode = program.episode !== null || program.season !== null;
       if (hasEpisode) {
         const seasonIndex = program.season !== null && program.season > 0 ? String(program.season - 1) : '';
         const episodeIndex = program.episode !== null && program.episode > 0 ? String(program.episode - 1) : '';
-        lines.push(`    <episode-num system="xmltv_ns">${seasonIndex}.${episodeIndex}.</episode-num>`);
+        yield `    <episode-num system="xmltv_ns">${seasonIndex}.${episodeIndex}.</episode-num>`;
         if (program.episode !== null && program.episode > 0) {
           const onscreen = program.season !== null && program.season > 0
             ? `S${String(program.season).padStart(2, '0')}E${String(program.episode).padStart(2, '0')}`
             : `E${String(program.episode).padStart(2, '0')}`;
-          lines.push(`    <episode-num system="onscreen">${escapeXml(onscreen)}</episode-num>`);
+          yield `    <episode-num system="onscreen">${escapeXml(onscreen)}</episode-num>`;
         }
       }
       if (program.ageRating) {
         const system = /^\d+$/.test(program.ageRating.trim()) ? 'FSK' : 'Zattoo';
-        lines.push(`    <rating system="${system}"><value>${escapeXml(program.ageRating)}</value></rating>`);
+        yield `    <rating system="${system}"><value>${escapeXml(program.ageRating)}</value></rating>`;
       }
-      if (program.imageUrl) lines.push(`    <icon src="${escapeXml(program.imageUrl)}"/>`);
-      lines.push('  </programme>');
+      if (program.imageUrl) yield `    <icon src="${escapeXml(program.imageUrl)}"/>`;
+      yield '  </programme>';
     }
   }
 
-  lines.push('</tv>');
-  lines.push('');
+  yield '</tv>';
+  yield '';
+}
+
+export function buildXmltv(options: XmltvOptions): string {
+  return [...xmltvLines(options)].join('\n');
+}
+
+/**
+ * Wie `buildXmltv`, gibt aber regelmäßig an den Event-Loop zurück, damit
+ * laufende Streams bei großen EPG-Dateien nicht ins Stocken geraten.
+ */
+export async function buildXmltvAsync(options: XmltvOptions, yieldEveryLines = 1500): Promise<string> {
+  const lines: string[] = [];
+  let count = 0;
+  for (const line of xmltvLines(options)) {
+    lines.push(line);
+    count += 1;
+    if (count >= yieldEveryLines) {
+      count = 0;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  }
   return lines.join('\n');
 }

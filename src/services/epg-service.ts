@@ -1,6 +1,8 @@
 import { EventEmitter } from 'node:events';
-import { rm } from 'node:fs/promises';
-import { gzipSync } from 'node:zlib';
+import { randomBytes } from 'node:crypto';
+import { open, rename, rm } from 'node:fs/promises';
+import { gzip, gzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
 import type {
   EpgMeta,
   EpgProgram,
@@ -11,9 +13,11 @@ import type { ConfigStore } from '../config.js';
 import { AppError } from '../errors.js';
 import type { SourceAdapter } from '../sources/types.js';
 import type { Logger } from '../util/logger.js';
-import { readJsonFile, writeFileAtomic } from '../util/fs.js';
-import { buildXmltv } from '../epg/xmltv.js';
+import { readJsonFile } from '../util/fs.js';
+import { buildXmltv, buildXmltvAsync } from '../epg/xmltv.js';
 import type { ChannelsService } from './channels-service.js';
+
+const gzipAsync = promisify(gzip);
 
 export const EPG_CHUNK_SECONDS = 5 * 3600;
 const EDGE_ALIGN_SECONDS = 1800;
@@ -91,6 +95,9 @@ export class EpgService extends EventEmitter {
   private generation = 0;
   private outputVersion = 0;
   private xmlCache: { version: number; xml: Buffer; gzip: Buffer | null } | null = null;
+  private outputPromise: { version: number; promise: Promise<Buffer> } | null = null;
+  private gzipPromise: { version: number; promise: Promise<Buffer> } | null = null;
+  private warmTimer: NodeJS.Timeout | null = null;
 
   constructor(
     private adapter: SourceAdapter,
@@ -269,7 +276,8 @@ export class EpgService extends EventEmitter {
       await Promise.all(Array.from({ length: Math.min(3, chunks.length) }, () => worker()));
       if (stopStarting) this.meta.progressDone = chunks.length;
 
-      chunks.forEach((chunk, index) => {
+      for (let index = 0; index < chunks.length; index += 1) {
+        const chunk = chunks[index]!;
         const result = results[index];
         if (result?.ok) {
           successfulChunks.push(chunk);
@@ -292,7 +300,9 @@ export class EpgService extends EventEmitter {
             lastFailure = result.error instanceof AppError ? result.error.message : 'Unbekannter Fehler beim EPG-Abruf.';
           }
         }
-      });
+        // Bei 50k+ Sendungen regelmäßig yielding, damit Streams nicht stocken.
+        if (index % 3 === 2) await new Promise<void>((resolve) => setImmediate(resolve));
+      }
 
       if (generation !== this.generation) throw new AppError('ABORTED', 'EPG-Aktualisierung wurde durch Abmelden abgebrochen.', 409);
 
@@ -395,23 +405,57 @@ export class EpgService extends EventEmitter {
   private invalidateOutput(): void {
     this.outputVersion += 1;
     this.xmlCache = null;
+    this.outputPromise = null;
+    this.gzipPromise = null;
+    this.scheduleWarm();
+  }
+
+  /** Berechnet XMLTV + gzip im Hintergrund vor, damit Anfragen den Event-Loop nicht blockieren. */
+  private scheduleWarm(): void {
+    if (this.warmTimer) return;
+    this.warmTimer = setTimeout(() => {
+      this.warmTimer = null;
+      if (this.programsByChannel.size === 0) return;
+      if (this.channelsService.getEnabledChannels().length === 0) return;
+      void this.getXmltvGzipAsync().catch(() => undefined);
+    }, 1200);
+    this.warmTimer.unref?.();
   }
 
   private async persistCache(generation: number): Promise<void> {
     if (generation !== this.generation) return;
-    const programs = [...this.programsByChannel.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .flatMap(([, list]) => list);
-    const cache: EpgCacheFile = {
-      version: 1,
-      fetchedAt: this.meta.fetchedAt,
-      rangeStart: this.meta.rangeStart,
-      rangeEnd: this.meta.rangeEnd,
-      programs,
-    };
+    const entries = [...this.programsByChannel.entries()].sort(([a], [b]) => a.localeCompare(b));
+    const tmpPath = `${this.cacheFilePath}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+    let handle: Awaited<ReturnType<typeof open>> | null = null;
     try {
-      await writeFileAtomic(this.cacheFilePath, JSON.stringify(cache));
+      handle = await open(tmpPath, 'w');
+      await handle.write(
+        `{"version":1,"fetchedAt":${JSON.stringify(this.meta.fetchedAt)},"rangeStart":${JSON.stringify(this.meta.rangeStart)},"rangeEnd":${JSON.stringify(this.meta.rangeEnd)},"programs":[`,
+      );
+      let first = true;
+      for (const [, list] of entries) {
+        if (list.length === 0) continue;
+        const pieces: string[] = [];
+        for (const program of list) {
+          pieces.push(`${first ? '' : ','}${JSON.stringify(program)}`);
+          first = false;
+        }
+        await handle.write(pieces.join(''));
+        // Speichern in kleinen Schritten, damit Streams weiterlaufen können.
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      await handle.write(']}');
+      await handle.close();
+      handle = null;
+      try {
+        await rename(tmpPath, this.cacheFilePath);
+      } catch {
+        await rm(this.cacheFilePath, { force: true });
+        await rename(tmpPath, this.cacheFilePath);
+      }
     } catch (error) {
+      if (handle) await handle.close().catch(() => undefined);
+      await rm(tmpPath, { force: true }).catch(() => undefined);
       this.logger.warn('epg', `EPG-Cache konnte nicht gespeichert werden: ${(error as Error).message}`);
     }
   }
@@ -419,6 +463,12 @@ export class EpgService extends EventEmitter {
   /** Erzeugt XMLTV nur für aktuell aktivierte Sender; das Ergebnis wird gecacht. */
   getXmltv(): Buffer {
     if (this.xmlCache && this.xmlCache.version === this.outputVersion) return this.xmlCache.xml;
+    const buffer = this.buildXmltvSyncBuffer();
+    this.xmlCache = { version: this.outputVersion, xml: buffer, gzip: null };
+    return buffer;
+  }
+
+  private buildXmltvSyncBuffer(): Buffer {
     const config = this.configStore.get();
     const channels = this.channelsService.getEnabledChannels();
     const providerName = this.adapter.kind === 'magenta' ? 'MagentaTV' : 'Zattoo';
@@ -429,9 +479,7 @@ export class EpgService extends EventEmitter {
       generatedAt: new Date(),
       providerName,
     });
-    const buffer = Buffer.from(xml, 'utf8');
-    this.xmlCache = { version: this.outputVersion, xml: buffer, gzip: null };
-    return buffer;
+    return Buffer.from(xml, 'utf8');
   }
 
   getXmltvGzip(): Buffer {
@@ -441,6 +489,54 @@ export class EpgService extends EventEmitter {
       return this.xmlCache.gzip;
     }
     return gzipSync(xml, { level: 6 });
+  }
+
+  /** Asynchrone XMLTV-Erzeugung mit Event-Loop-Yields (für HTTP-Auslieferung). */
+  async getXmltvAsync(): Promise<Buffer> {
+    return this.buildXmltvBufferAsync();
+  }
+
+  private buildXmltvBufferAsync(): Promise<Buffer> {
+    const version = this.outputVersion;
+    if (this.xmlCache && this.xmlCache.version === version) return Promise.resolve(this.xmlCache.xml);
+    if (this.outputPromise && this.outputPromise.version === version) return this.outputPromise.promise;
+    const promise = (async () => {
+      const config = this.configStore.get();
+      const channels = this.channelsService.getEnabledChannels();
+      const providerName = this.adapter.kind === 'magenta' ? 'MagentaTV' : 'Zattoo';
+      const xml = await buildXmltvAsync({
+        channels,
+        programsByChannel: this.programsByChannel,
+        timeZone: config.timezone,
+        generatedAt: new Date(),
+        providerName,
+      });
+      const buffer = Buffer.from(xml, 'utf8');
+      if (this.outputVersion === version) this.xmlCache = { version, xml: buffer, gzip: null };
+      return buffer;
+    })().finally(() => {
+      if (this.outputPromise?.version === version) this.outputPromise = null;
+    });
+    this.outputPromise = { version, promise };
+    return promise;
+  }
+
+  /** Asynchrone gzip-Erzeugung (CPU-Arbeit im libuv-Threadpool statt auf dem Event-Loop). */
+  async getXmltvGzipAsync(): Promise<Buffer> {
+    const version = this.outputVersion;
+    if (this.xmlCache && this.xmlCache.version === version && this.xmlCache.gzip) return this.xmlCache.gzip;
+    if (this.gzipPromise && this.gzipPromise.version === version) return this.gzipPromise.promise;
+    const promise = (async () => {
+      const xml = await this.buildXmltvBufferAsync();
+      if (this.outputVersion === version && this.xmlCache?.version === version && this.xmlCache.gzip) return this.xmlCache.gzip;
+      const gz = await gzipAsync(xml, { level: 6 });
+      if (this.outputVersion === version) this.xmlCache = { version, xml, gzip: gz };
+      return gz;
+    })().finally(() => {
+      if (this.gzipPromise?.version === version) this.gzipPromise = null;
+    });
+    this.gzipPromise = { version, promise };
+    return promise;
   }
 
   async clearCache(): Promise<void> {
