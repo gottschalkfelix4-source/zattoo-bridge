@@ -5,6 +5,7 @@ import type { SourceAdapter } from './sources/types.js';
 import type { SourceKind } from './domain/types.js';
 import type { ChannelsService } from './services/channels-service.js';
 import type { EpgService } from './services/epg-service.js';
+import type { StatsService } from './services/stats-service.js';
 import type { FfmpegRunner } from './streaming/ffmpeg.js';
 import type { TunerManager } from './streaming/tuners.js';
 import type { Logger } from './util/logger.js';
@@ -27,6 +28,7 @@ export interface RuntimeDependencies {
   epg: EpgService;
   ffmpeg: FfmpegRunner;
   tuners: TunerManager;
+  stats: StatsService;
   logger: Logger;
 }
 
@@ -53,6 +55,7 @@ export class Runtime {
       channels.initialize(),
       epg.initialize(),
       ffmpeg.check(),
+      this.deps.stats.start(),
     ]);
     this.lastFfmpegCheckAt = Date.now();
     if (adapter.getStatus().state === 'error') {
@@ -71,6 +74,7 @@ export class Runtime {
       this.timer = null;
     }
     this.deps.tuners.stopAll();
+    await this.deps.stats.stop();
   }
 
   resetTimers(): void {

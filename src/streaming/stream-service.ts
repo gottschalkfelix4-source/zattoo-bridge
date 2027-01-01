@@ -111,6 +111,7 @@ export class StreamService {
       process = this.ffmpeg.start(resolved);
       const timeoutMs = Math.min(this.configStore.get().streamStartTimeoutSec * 1000, 12_000);
       const chunk = await process.waitForFirstOutput(timeoutMs, controller.signal);
+      lease.addBytes(chunk.length);
       return { ok: true, streamType: resolved.streamType, bytes: chunk.length, elapsedMs: Date.now() - startedAt };
     } catch (error) {
       const message = error instanceof AppError ? error.message : 'Streamtest fehlgeschlagen.';

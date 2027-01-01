@@ -15,6 +15,7 @@ import { Runtime, type SourceContext } from './runtime.js';
 import { CredentialStore, MagentaSessionStore, SecretBox } from './security/secret-box.js';
 import { ChannelsService } from './services/channels-service.js';
 import { EpgService } from './services/epg-service.js';
+import { StatsService } from './services/stats-service.js';
 import { DemoAdapter } from './sources/demo-adapter.js';
 import type { SourceKind } from './domain/types.js';
 import type { SourceAdapter } from './sources/types.js';
@@ -48,6 +49,7 @@ export interface ApplicationInstance {
   readonly adapter: SourceAdapter;
   channels: ChannelsService;
   epg: EpgService;
+  stats: StatsService;
   tuners: TunerManager;
   ffmpeg: FfmpegRunner;
   widevine: WidevineService;
@@ -189,7 +191,8 @@ export async function createApplication(options: CreateApplicationOptions): Prom
   );
   const ffmpeg = new FfmpegRunner(() => configStore.get().ffmpegPath, logger);
   const streams = new StreamService(tuners, currentBundle.adapter, ffmpeg, configStore, logger);
-  const runtime = new Runtime({ configStore, source: sourceContext, channels, epg, ffmpeg, tuners, logger });
+  const stats = new StatsService(tuners, logger, StatsService.cachePath(dataDir));
+  const runtime = new Runtime({ configStore, source: sourceContext, channels, epg, ffmpeg, tuners, stats, logger });
   const discovery = new DiscoveryResponder(() => {
     const config = configStore.get();
     const port = env.PORT?.trim() || '8300';
@@ -330,7 +333,9 @@ export async function createApplication(options: CreateApplicationOptions): Prom
     epg,
     tuners,
     ffmpeg,
+    widevine,
     streams,
+    stats,
     runtime,
     logger,
     sourceInfo,
@@ -373,6 +378,7 @@ export async function createApplication(options: CreateApplicationOptions): Prom
     get adapter() { return currentBundle.adapter; },
     channels,
     epg,
+    stats,
     tuners,
     ffmpeg,
     widevine,

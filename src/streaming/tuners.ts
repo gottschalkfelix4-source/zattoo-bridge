@@ -1,4 +1,38 @@
+import { EventEmitter } from 'node:events';
+
 export type TunerStage = 'resolving' | 'starting' | 'streaming' | 'stopping';
+
+export interface StreamStartEvent {
+  channelId: string;
+  channelName: string;
+  channelNumber: number | null;
+  quality: string | null;
+  streamType: string | null;
+  client: string;
+  tuner: number;
+}
+
+export interface StreamRestartEvent {
+  channelId: string;
+  channelName: string;
+  error: string | null;
+  tuner: number;
+}
+
+export interface StreamEndEvent {
+  channelId: string;
+  channelName: string;
+  channelNumber: number | null;
+  quality: string | null;
+  streamType: string | null;
+  client: string;
+  tuner: number;
+  startedAt: number;
+  durationMs: number;
+  bytes: number;
+  restarts: number;
+  lastError: string | null;
+}
 
 export interface TunerInfo {
   id: number;
@@ -61,8 +95,8 @@ interface MutableTunerRecord {
   released: boolean;
 }
 
-/** Begrenzt gleichzeitige Streams auf die konfigurierte Tuner-Anzahl. */
-export class TunerManager {
+/** Begrenzt gleichzeitige Streams auf die konfigurierte Tuner-Anzahl und meldet Stream-Lebenszyklus-Events. */
+export class TunerManager extends EventEmitter {
   private tunerCount: number;
   private nextId = 1;
   private readonly active = new Map<number, MutableTunerRecord>();
@@ -71,7 +105,16 @@ export class TunerManager {
   private totalRestarts = 0;
 
   constructor(tunerCount: number) {
+    super();
     this.tunerCount = Math.max(1, Math.min(16, Math.trunc(tunerCount)));
+  }
+
+  private safeEmit(event: string, payload: unknown): void {
+    try {
+      this.emit(event, payload);
+    } catch {
+      // Statistik-Listener dürfen das Streaming nie beeinflussen.
+    }
   }
 
   getTunerCount(): number {
@@ -138,6 +181,12 @@ export class TunerManager {
         record.info.restarts += 1;
         this.totalRestarts += 1;
         if (error !== undefined) record.info.lastError = error;
+        this.safeEmit('stream-restart', {
+          channelId: record.info.channelId,
+          channelName: record.info.channelName,
+          error: error ?? null,
+          tuner: tunerIndex,
+        } satisfies StreamRestartEvent);
       },
       setLastError: (message) => {
         if (!record.released) record.info.lastError = message;
@@ -150,10 +199,33 @@ export class TunerManager {
         record.released = true;
         record.stop = null;
         if (this.active.get(tunerIndex) === record) this.active.delete(tunerIndex);
+        this.safeEmit('stream-end', {
+          channelId: record.info.channelId,
+          channelName: record.info.channelName,
+          channelNumber: record.info.channelNumber,
+          quality: record.info.quality,
+          streamType: record.info.streamType,
+          client: record.info.client,
+          tuner: tunerIndex,
+          startedAt: record.info.startedAt,
+          durationMs: Math.max(0, Date.now() - record.info.startedAt),
+          bytes: record.info.bytes,
+          restarts: record.info.restarts,
+          lastError: record.info.lastError,
+        } satisfies StreamEndEvent);
       },
     };
     record.lease = lease;
     this.active.set(tunerIndex, record);
+    this.safeEmit('stream-start', {
+      channelId: record.info.channelId,
+      channelName: record.info.channelName,
+      channelNumber: record.info.channelNumber,
+      quality: record.info.quality,
+      streamType: record.info.streamType,
+      client: record.info.client,
+      tuner: tunerIndex,
+    } satisfies StreamStartEvent);
     return lease;
   }
 

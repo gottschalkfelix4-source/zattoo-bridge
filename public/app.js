@@ -31,12 +31,14 @@
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
     wifi: '<path d="M2.5 8.5a15 15 0 0 1 19 0M5.5 12a10.5 10.5 0 0 1 13 0M8.6 15.4a5.5 5.5 0 0 1 6.8 0"/><circle cx="12" cy="19" r="0.9" fill="currentColor" stroke="none"/>',
     sparkle: '<path d="m12 3 1.6 5.4L19 10l-5.4 1.6L12 17l-1.6-5.4L5 10l5.4-1.6Z"/><path d="m19 16 .7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7Z"/>',
+    stats: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   };
 
   const NAV_ITEMS = [
     { route: 'overview', label: 'Übersicht', icon: 'overview' },
     { route: 'channels', label: 'Sender', icon: 'channels' },
     { route: 'epg', label: 'EPG & XMLTV', icon: 'calendar' },
+    { route: 'stats', label: 'Statistik', icon: 'stats' },
     { route: 'hdhomerun', label: 'HDHomeRun', icon: 'hdhr' },
     { route: 'settings', label: 'Einstellungen', icon: 'settings' },
   ];
@@ -45,6 +47,7 @@
     overview: { title: 'Übersicht', eyebrow: 'Kontrollzentrum' },
     channels: { title: 'Sender', eyebrow: 'Lineup & Qualität' },
     epg: { title: 'EPG & XMLTV', eyebrow: 'Programmführer' },
+    stats: { title: 'Statistik', eyebrow: 'Nutzung & System' },
     hdhomerun: { title: 'HDHomeRun', eyebrow: 'Tuner-Emulation' },
     settings: { title: 'Einstellungen', eyebrow: 'Konto & System' },
   };
@@ -111,6 +114,7 @@
     epgLocalBusy: false,
     authToken: localStorage.getItem('tvproxy_api_token') || '',
     streamTests: {},
+    stats: null,
   };
 
   function providerName() {
@@ -524,10 +528,15 @@
     state.refreshing = true;
     updateShell();
     try {
-      const [status, logs] = await Promise.all([api('/api/status'), api('/api/logs?limit=80')]);
+      const [status, logs, stats] = await Promise.all([
+        api('/api/status'),
+        api('/api/logs?limit=80'),
+        state.page === 'stats' ? api('/api/stats') : Promise.resolve(null),
+      ]);
       const providerChanged = Boolean(status?.app?.source && status.app.source !== state.lastProvider);
       state.status = status;
       state.logs = Array.isArray(logs.items) ? logs.items : [];
+      if (stats) state.stats = stats;
       state.statusError = null;
       if (providerChanged) {
         state.lastProvider = status.app.source;
@@ -758,6 +767,39 @@
       </section>`;
     },
 
+    stats() {
+      return `<section class="page-stack">
+        <div id="stats-cards" class="stats-grid stats-grid-wide">${loadingBlock()}</div>
+        <section class="panel">
+          <div class="panel-head">
+            <div><p class="eyebrow">Durchsatz</p><h2>Bandbreite &amp; aktive Tuner</h2></div>
+            <span id="stats-throughput-meta" class="muted" style="font-size:11.5px"></span>
+          </div>
+          <div id="stats-throughput" class="stats-chart">${loadingBlock()}</div>
+        </section>
+        <div class="content-grid two-col">
+          <section class="panel">
+            <div class="panel-head"><div><p class="eyebrow">Sender</p><h2>Top-Sender</h2></div></div>
+            <div id="stats-top-channels">${loadingBlock()}</div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><div><p class="eyebrow">Verlauf</p><h2>Letzte 14 Tage</h2></div></div>
+            <div id="stats-daily">${loadingBlock()}</div>
+          </section>
+        </div>
+        <div class="content-grid two-col">
+          <section class="panel">
+            <div class="panel-head"><div><p class="eyebrow">System</p><h2>Instanz &amp; Quelle</h2></div></div>
+            <div id="stats-system">${loadingBlock()}</div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><div><p class="eyebrow">Protokoll</p><h2>Meldungen &amp; Probleme</h2></div></div>
+            <div id="stats-logs">${loadingBlock()}</div>
+          </section>
+        </div>
+      </section>`;
+    },
+
     settings() {
       return `<section class="page-stack">
         <div class="content-grid settings-top-grid">
@@ -896,6 +938,7 @@
     state.pageReady = state.page;
     updatePage();
     if (state.page === 'channels') void loadChannels(true);
+    if (state.page === 'stats') void refreshData();
     window.scrollTo(0, 0);
   }
 
@@ -1065,8 +1108,176 @@
     if (state.page === 'overview') updateOverviewPage();
     else if (state.page === 'channels') updateChannelsPage();
     else if (state.page === 'epg') updateEpgPage();
+    else if (state.page === 'stats') updateStatsPage();
     else if (state.page === 'hdhomerun') updateHdhomerunPage();
     else if (state.page === 'settings') updateSettingsPage();
+  }
+
+  function formatBytes(value) {
+    const bytes = Number(value) || 0;
+    if (bytes < 1024) return `${formatNumber(bytes)} B`;
+    const units = ['KB', 'MB', 'GB', 'TB'];
+    let amount = bytes;
+    let unitIndex = -1;
+    do {
+      amount /= 1024;
+      unitIndex += 1;
+    } while (amount >= 1024 && unitIndex < units.length - 1);
+    return `${new Intl.NumberFormat('de-DE', { maximumFractionDigits: amount >= 100 ? 0 : 1 }).format(amount)} ${units[unitIndex]}`;
+  }
+
+  function formatUptime(seconds) {
+    const total = Math.max(0, Math.round(Number(seconds) || 0));
+    const days = Math.floor(total / 86400);
+    const hours = Math.floor((total % 86400) / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    if (days > 0) return `${days} T ${hours} Std`;
+    if (hours > 0) return `${hours} Std ${minutes} Min`;
+    return `${minutes} Min`;
+  }
+
+  function statsThroughputSvg(samples) {
+    if (!Array.isArray(samples) || samples.length < 2) {
+      return '<p class="tuner-empty-inline">Noch zu wenige Messpunkte für ein Diagramm – die Werte werden alle 5 Sekunden erfasst.</p>';
+    }
+    const width = 720;
+    const height = 170;
+    const padX = 4;
+    const padY = 10;
+    const maxKbps = Math.max(1, ...samples.map((sample) => Number(sample.kbps) || 0));
+    const maxActive = Math.max(1, ...samples.map((sample) => Number(sample.active) || 0));
+    const stepX = (width - padX * 2) / (samples.length - 1);
+    const yFor = (value, max) => height - padY - ((Number(value) || 0) / max) * (height - padY * 2);
+    const linePoints = samples.map((sample, index) => `${(padX + index * stepX).toFixed(1)},${yFor(sample.kbps, maxKbps).toFixed(1)}`);
+    const areaPath = `M${padX},${height - padY} L${linePoints.join(' L')} L${(width - padX).toFixed(1)},${height - padY} Z`;
+    const activePoints = samples.map((sample, index) => `${(padX + index * stepX).toFixed(1)},${yFor(sample.active, maxActive).toFixed(1)}`);
+    const gridLines = [0.25, 0.5, 0.75].map((fraction) => {
+      const y = (padY + (height - padY * 2) * fraction).toFixed(1);
+      return `<line x1="${padX}" y1="${y}" x2="${width - padX}" y2="${y}" class="stats-chart-grid"/>`;
+    }).join('');
+    return `<svg viewBox="0 0 ${width} ${height}" class="stats-chart-svg" role="img" aria-label="Bandbreite und aktive Tuner im Zeitverlauf">
+      ${gridLines}
+      <path d="${areaPath}" class="stats-chart-area"/>
+      <polyline points="${linePoints.join(' ')}" class="stats-chart-line"/>
+      <polyline points="${activePoints.join(' ')}" class="stats-chart-active"/>
+      <text x="${padX}" y="${padY + 8}" class="stats-chart-label">max. ${formatNumber(maxKbps)} kbit/s</text>
+    </svg>
+    <div class="stats-legend">
+      <span><i class="legend-dot is-kbps"></i>Bandbreite (kbit/s)</span>
+      <span><i class="legend-dot is-active"></i>Aktive Tuner (max. ${maxActive})</span>
+    </div>`;
+  }
+
+  function statsTable(headers, rows) {
+    return `<div class="stats-table-wrap"><table class="stats-table">
+      <thead><tr>${headers.map((header) => `<th>${escapeHtml(header)}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody>
+    </table></div>`;
+  }
+
+  function updateStatsPage() {
+    const stats = state.stats;
+    const cardsEl = document.getElementById('stats-cards');
+    if (!cardsEl) return;
+    if (!stats) {
+      cardsEl.innerHTML = loadingBlock();
+      return;
+    }
+    const streams = stats.streams || {};
+    const app = stats.app || {};
+    const system = stats.system || {};
+    const epg = stats.epg || {};
+    const channels = stats.channels || {};
+    const tuners = stats.tuners || {};
+    const ffmpeg = stats.ffmpeg || {};
+    const connection = stats.connection || {};
+    const logs = stats.logs || {};
+    const counts = logs.counts || {};
+    const sources = Array.isArray(stats.sources) ? stats.sources : [];
+    const settings = stats.settings || {};
+
+    setHtmlCached(cardsEl, [
+      statCard({ iconName: 'clock', label: 'Laufzeit', value: formatUptime(app.uptimeSeconds), meta: `seit ${escapeHtml(formatIsoDateTime(app.startedAt))} · Node ${escapeHtml(app.nodeVersion || '')}` }),
+      statCard({ tone: 'is-blue', iconName: 'play', label: 'Streams gesamt', value: formatNumber(streams.total || 0), meta: `<strong>${formatNumber(streams.active || 0)}</strong> aktiv · <strong>${formatNumber(streams.restarts || 0)}</strong> Neustarts` }),
+      statCard({ tone: 'is-violet', iconName: 'signal', label: 'Übertragen', value: formatBytes(streams.totalBytes || 0), meta: `${formatBytes(streams.activeBytes || 0)} davon aktuell aktiv` }),
+      statCard({ tone: 'is-amber', iconName: 'wifi', label: 'Aktuelle Bandbreite', value: `${formatNumber(streams.currentKbps || 0)} kbit/s`, meta: `Peak ${formatNumber(streams.peakKbps || 0)} kbit/s` }),
+      statCard({ iconName: 'channels', label: 'Aktive Sender', value: formatNumber(channels.enabled || 0), meta: `${formatNumber(channels.hdEnabled || 0)} HD · ${formatNumber(tuners.total || 0)} Tuner` }),
+      statCard({ tone: 'is-blue', iconName: 'calendar', label: 'Sendungen im EPG', value: formatNumber(epg.programCount || 0), meta: `${formatNumber(epg.channelCount || 0)} Sender · ${formatNumber(epg.fetchedAt ? Math.round((Date.now() - Date.parse(epg.fetchedAt)) / 60000) : 0)} Min. alt` }),
+    ].join(''), JSON.stringify([app.uptimeSeconds, streams, epg.programCount, channels.enabled, tuners.total]));
+
+    const throughputMeta = document.getElementById('stats-throughput-meta');
+    const samples = Array.isArray(stats.throughput) ? stats.throughput : [];
+    if (throughputMeta) {
+      throughputMeta.textContent = samples.length > 0 ? `letzte ${Math.max(1, Math.round(samples.length * 5 / 60))} Min. · ${samples.length} Messpunkte` : '';
+    }
+    const throughputEl = document.getElementById('stats-throughput');
+    if (throughputEl) {
+      const last = samples[samples.length - 1];
+      setHtmlCached(throughputEl, statsThroughputSvg(samples), JSON.stringify([samples.length, last?.t, last?.kbps, last?.active, streams.peakKbps]));
+    }
+
+    const topEl = document.getElementById('stats-top-channels');
+    if (topEl) {
+      const byChannel = Array.isArray(streams.byChannel) ? streams.byChannel.slice(0, 15) : [];
+      setHtmlCached(topEl, byChannel.length === 0
+        ? emptyBlock({ icon: 'stats', title: 'Noch keine Streams aufgezeichnet', text: 'Sobald ein Medienserver oder Client einen Stream startet, erscheinen hier Sender, Streams, Neustarts und übertragene Daten.' })
+        : statsTable(
+          ['#', 'Sender', 'Streams', 'Neustarts', 'Daten', 'Zuletzt'],
+          byChannel.map((entry, index) => [
+            String(index + 1),
+            `<strong>${escapeHtml(entry.name || entry.id)}</strong><span class="stats-sub">${escapeHtml(entry.id)}</span>`,
+            formatNumber(entry.streams || 0),
+            formatNumber(entry.restarts || 0),
+            formatBytes(entry.bytes || 0),
+            escapeHtml(entry.lastStartedAt ? timeAgo(entry.lastStartedAt) : '–'),
+          ]),
+        ), JSON.stringify(byChannel));
+    }
+
+    const dailyEl = document.getElementById('stats-daily');
+    if (dailyEl) {
+      const daily = Array.isArray(streams.daily) ? streams.daily.slice(-14) : [];
+      setHtmlCached(dailyEl, daily.length === 0
+        ? emptyBlock({ icon: 'calendar', title: 'Noch keine Tageswerte', text: 'Die Statistik fasst Streams, Neustarts und Datenmenge pro Tag zusammen.' })
+        : statsTable(
+          ['Datum', 'Streams', 'Neustarts', 'Daten'],
+          daily.map((entry) => [
+            escapeHtml(entry.date),
+            formatNumber(entry.streams || 0),
+            formatNumber(entry.restarts || 0),
+            formatBytes(entry.bytes || 0),
+          ]),
+        ), JSON.stringify(daily));
+    }
+
+    const systemEl = document.getElementById('stats-system');
+    if (systemEl) {
+      const rows = [
+        ['Quelle', `${escapeHtml(app.source === 'magenta' ? 'MagentaTV' : app.source === 'demo' ? 'Demo' : 'Zattoo')}${app.demo ? ' (Demo)' : ''} · ${escapeHtml(connection.state || '')}`],
+        ['Version', `${escapeHtml(app.name || '')} ${escapeHtml(app.version || '')}`],
+        ['Plattform', `${escapeHtml(system.platform || '')}/${escapeHtml(system.arch || '')} · ${formatNumber(system.cpuCount || 0)} CPU-Kerne`],
+        ['Speicher', `${escapeHtml(String(system.memoryRssMb ?? '–'))} MB RSS · ${escapeHtml(String(system.memoryHeapUsedMb ?? '–'))} MB Heap`],
+        ['Host-Laufzeit', formatUptime(system.hostUptimeSeconds)],
+        ['Tuner', `${formatNumber(tuners.active || 0)} / ${formatNumber(tuners.total || 0)} belegt · ${formatNumber(tuners.totalStreams || 0)} gestartet gesamt`],
+        ['FFmpeg', ffmpeg.available ? `${escapeHtml(ffmpeg.version || 'verfügbar')} (${escapeHtml(ffmpeg.path || '')})` : `nicht verfügbar${ffmpeg.error ? `: ${escapeHtml(ffmpeg.error)}` : ''}`],
+        ['Widevine', stats.widevine?.configured ? 'CDM eingerichtet' : 'kein CDM eingerichtet'],
+        ['Einstellungen', `${formatNumber(settings.tunerCount || 0)} Tuner · ${escapeHtml(settings.timezone || '')} · Stall ${formatNumber(settings.streamStallTimeoutSec || 0)} s`],
+        ['Quellen-Caches', sources.map((entry) => `${escapeHtml(entry.kind)}: ${entry.configured ? 'angemeldet' : 'offen'}${entry.epgCachedAt ? `, EPG ${escapeHtml(timeAgo(entry.epgCachedAt))}` : ', kein EPG'}`).join('<br>')],
+      ];
+      setHtmlCached(systemEl, `<dl class="stats-kv">${rows.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${value}</dd></div>`).join('')}</dl>`, JSON.stringify(rows));
+    }
+
+    const logsEl = document.getElementById('stats-logs');
+    if (logsEl) {
+      const countsHtml = `<div class="stats-log-counts">
+        <span class="chip"><span class="chip-dot"></span><strong>${formatNumber(counts.debug || 0)}</strong> Debug</span>
+        <span class="chip"><span class="chip-dot is-connected"></span><strong>${formatNumber(counts.info || 0)}</strong> Info</span>
+        <span class="chip is-amber"><span class="chip-dot is-warning"></span><strong>${formatNumber(counts.warn || 0)}</strong> Warnung</span>
+        <span class="chip"><span class="chip-dot is-error"></span><strong>${formatNumber(counts.error || 0)}</strong> Fehler</span>
+      </div>`;
+      const problems = Array.isArray(logs.recentProblems) ? logs.recentProblems : [];
+      setHtmlCached(logsEl, `${countsHtml}<div class="log-list stats-problems">${problems.length > 0 ? renderLogs(problems, 12) : '<p class="tuner-empty-inline">Keine Warnungen oder Fehler im Protokollpuffer.</p>'}</div>`, JSON.stringify([counts, problems.slice(0, 12)]));
+    }
   }
 
   function tunerRowsHtml(tuners, total, allowStop = true) {

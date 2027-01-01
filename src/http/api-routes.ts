@@ -7,8 +7,10 @@ import { AppError } from '../errors.js';
 import type { Runtime, SourceContext } from '../runtime.js';
 import type { ChannelsService } from '../services/channels-service.js';
 import type { EpgService } from '../services/epg-service.js';
+import type { StatsService } from '../services/stats-service.js';
 import type { MagentaAdapter } from '../sources/magenta-adapter.js';
 import type { FfmpegRunner } from '../streaming/ffmpeg.js';
+import type { WidevineService } from '../streaming/widevine.js';
 import type { StreamService } from '../streaming/stream-service.js';
 import type { TunerManager } from '../streaming/tuners.js';
 import type { Logger } from '../util/logger.js';
@@ -37,7 +39,9 @@ export interface ApiRouteDeps {
   epg: EpgService;
   tuners: TunerManager;
   ffmpeg: FfmpegRunner;
+  widevine: WidevineService;
   streams: StreamService;
+  stats: StatsService;
   runtime: Runtime;
   logger: Logger;
   sourceInfo: () => Promise<SourceInfo[]>;
@@ -111,7 +115,7 @@ function sanitizedSettings(config: Readonly<ReturnType<ConfigStore['get']>>): Re
 }
 
 export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
-  const { configStore, source, channels, epg, tuners, ffmpeg, streams, runtime, logger, sourceInfo } = deps;
+  const { configStore, source, channels, epg, tuners, ffmpeg, widevine, streams, stats, runtime, logger, sourceInfo } = deps;
   const startedAt = new Date().toISOString();
   // Bremst Login-/OTP-Versuche pro Client-IP (Schutz vor Rate-Limits und Durchprobieren).
   const sensitiveLimiter = new RateLimiter(5 * 60_000, 12);
@@ -241,6 +245,35 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
         epg: joinUrl(base, 'epg.xml'),
         epgGz: joinUrl(base, 'epg.xml.gz'),
         m3u: joinUrl(base, 'playlist.m3u'),
+      },
+    });
+  }));
+
+  app.get('/api/stats', wrap(async (_req, res) => {
+    const snapshot = stats.snapshot();
+    const appInfo = (snapshot.app ?? {}) as Record<string, unknown>;
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ...snapshot,
+      app: {
+        ...appInfo,
+        name: APP_NAME,
+        version: APP_VERSION,
+        source: source.kind,
+        demo: source.kind === 'demo',
+      },
+      connection: source.adapter.getStatus(),
+      channels: channels.getStats(),
+      epg: epg.getMeta(),
+      tuners: { ...tuners.getSummary(), items: tuners.list() },
+      ffmpeg: ffmpeg.getStatus(),
+      widevine: { configured: widevine.isConfigured() },
+      sources: await sourceInfo(),
+      settings: {
+        tunerCount: configStore.get().tunerCount,
+        timezone: configStore.get().timezone,
+        streamStallTimeoutSec: configStore.get().streamStallTimeoutSec,
+        streamStartTimeoutSec: configStore.get().streamStartTimeoutSec,
       },
     });
   }));

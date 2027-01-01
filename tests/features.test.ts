@@ -179,6 +179,35 @@ describe('Streamtest, Metriken, Protokoll-Download', () => {
     expect(status.tuners.totalStreams).toBeGreaterThanOrEqual(1);
   });
 
+  it('liefert aggregierte Statistikdaten unter /api/stats', async () => {
+    const stats = await json<{
+      app: { name: string; version: string; source: string; uptimeSeconds: number };
+      streams: { total: number; totalBytes: number; byChannel: Array<{ id: string; streams: number }>; daily: Array<{ date: string }> };
+      throughput: Array<{ t: number; kbps: number; active: number }>;
+      channels: { enabled: number };
+      epg: { programCount: number };
+      tuners: { total: number };
+      ffmpeg: { available: boolean };
+      widevine: { configured: boolean };
+      sources: unknown[];
+      logs: { counts: Record<string, number> };
+      system: { platform: string; arch: string; memoryRssMb: number; hostUptimeSeconds: number };
+    }>('/api/stats');
+    expect(stats.app).toMatchObject({ source: 'demo', name: 'Zattoo HDHomeRun Bridge' });
+    expect(stats.streams.total).toBeGreaterThanOrEqual(1);
+    expect(stats.streams.byChannel.some((entry) => entry.id === 'demo-ard')).toBe(true);
+    expect(stats.streams.daily.length).toBeGreaterThanOrEqual(1);
+    expect(stats.throughput.length).toBeGreaterThanOrEqual(1);
+    expect(stats.channels.enabled).toBe(9);
+    expect(stats.epg.programCount).toBeGreaterThan(0);
+    expect(stats.ffmpeg.available).toBe(true);
+    expect(stats.widevine.configured).toBe(false);
+    expect(stats.sources).toHaveLength(3);
+    expect(stats.system.memoryRssMb).toBeGreaterThan(0);
+    expect(stats.system.platform).toBeTypeOf('string');
+    expect(stats.system.hostUptimeSeconds).toBeGreaterThan(0);
+  });
+
   it('liefert Prometheus-Metriken', async () => {
     const response = await request('/metrics', {}, null);
     expect(response.status).toBe(200);

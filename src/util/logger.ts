@@ -18,6 +18,7 @@ export class Logger {
   private readonly threshold: number;
   private filePath: string | null = null;
   private fileSize = 0;
+  private readonly counts: Record<LogLevel, number> = { debug: 0, info: 0, warn: 0, error: 0 };
 
   constructor(
     private readonly capacity = 250,
@@ -51,6 +52,7 @@ export class Logger {
     // Der Level-Filter gilt auch für den Ringpuffer: `debug` landet bei
     // `TVPROXY_LOG_LEVEL=info` weder in der Konsole noch in `/api/logs`.
     if (LEVEL_ORDER[level] < this.threshold) return;
+    this.counts[level] += 1;
     const clean = redactSensitive(message);
     const time = new Date().toISOString();
     const line = `${time} ${level.toUpperCase().padEnd(5)} [${scope}] ${clean}`;
@@ -80,6 +82,11 @@ export class Logger {
 
   recent(limit = 100): LogEntry[] {
     return this.entries.slice(-Math.max(1, Math.min(limit, this.capacity))).reverse();
+  }
+
+  /** Anzahl geloggter Meldungen je Level seit Prozessstart (abzüglich gefilterter Level). */
+  getCounts(): Record<LogLevel, number> {
+    return { ...this.counts };
   }
 
   /** Gesamter sichtbarer Puffer als Text (Fallback, wenn keine Logdatei aktiv ist). */

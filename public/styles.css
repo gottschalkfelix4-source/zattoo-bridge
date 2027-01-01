@@ -3446,3 +3446,28 @@ a.url-value:hover {
 .auth-card { width: min(420px, 100%); display: grid; gap: 12px; padding: 26px; border-radius: 20px; border: 1px solid rgba(148, 163, 184, 0.18); background: #0d1524; box-shadow: 0 24px 60px rgba(0,0,0,.45); }
 .auth-card h2 { margin: 0; }
 
+
+.stats-grid-wide { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.stats-chart-svg { width: 100%; height: auto; display: block; }
+.stats-chart-area { fill: rgba(93, 141, 255, 0.16); }
+.stats-chart-line { fill: none; stroke: #7ea2ff; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.stats-chart-active { fill: none; stroke: #f7b955; stroke-width: 1.5; stroke-dasharray: 4 4; }
+.stats-chart-grid { stroke: rgba(148, 163, 184, 0.14); stroke-width: 1; }
+.stats-chart-label { fill: #9aa4b8; font-size: 11px; }
+.stats-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; font-size: 12px; color: #9aa4b8; }
+.stats-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.legend-dot.is-kbps { background: #7ea2ff; }
+.legend-dot.is-active { background: #f7b955; }
+.stats-table-wrap { overflow-x: auto; }
+.stats-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.stats-table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #8b96ab; padding: 0 10px 8px 0; white-space: nowrap; }
+.stats-table td { padding: 9px 10px 9px 0; border-top: 1px solid rgba(148, 163, 184, 0.09); vertical-align: top; }
+.stats-sub { display: block; font-size: 11px; color: #8b96ab; }
+.stats-kv { display: grid; gap: 8px; margin: 0; }
+.stats-kv > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; font-size: 13px; }
+.stats-kv dt { color: #8b96ab; }
+.stats-kv dd { margin: 0; overflow-wrap: anywhere; }
+.stats-log-counts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+@media (max-width: 560px) { .stats-kv > div { grid-template-columns: 1fr; gap: 2px; } }
+

@@ -22,6 +22,7 @@ Eine lokale Anwendung, die ein **eigenes Zattoo-Abo** als **HDHomeRun-Netzwerktu
 - **M3U-Playlist** unter `/playlist.m3u` (inkl. `tvg-name`/`tvg-logo`) als Alternative für IPTV-Clients oder Tvheadend.
 - **Qualität pro Sender:** Optional lässt sich in der Senderliste für einzelne Sender HD, SD oder die beste Qualität erzwingen – unabhängig von der globalen Einstellung.
 - **Stream-Selbsttest in der Oberfläche:** Pro Sender testet die Bridge Auflösung und FFmpeg-Start kurz an und zeigt Stream-Typ, Dauer und ersten Datenblock (belegt dafür kurz einen Tuner).
+- **Statistik-Dashboard:** Eigener Menüpunkt „Statistik“ mit Laufzeit, Streams gesamt/aktiv, Neustarts, übertragener Datenmenge, aktueller/Peak-Bandbreite, Bandbreiten- und Tuner-Verlauf der letzten Stunde als Diagramm, Top-Sendern, Tageswerten der letzten 30 Tage, System-/Quelleninfos, Log-Level-Zählern und letzten Warnungen/Fehlern. Lifetime-Werte werden in `data/stats.json` persistiert.
 - **Diagnose & Betrieb:** Optionaler Token-Schutz nur für `/api/*`, Rate-Limit für Anmeldeversuche, rotierende Logdatei mit Download, `/metrics` für Prometheus, Backup/Restore der Einstellungen ohne Geheimnisse, automatische `config.json`-Migrationen und optionale HDHomeRun-UDP-Discovery.
 - **Stream-Stabilität:** Bricht FFmpeg mitten im Stream ab oder liefert es länger keine neuen Daten mehr (Stall-Watchdog, standardmäßig 20 s), löst die Bridge die Quelle neu auf und startet den Stream mit fortlaufendem MPEG-TS-Zeitstempel und Diskontinuitäts-Kennzeichnung neu – Spieler wiederholen so keine kurzen Abschnitte. Schnell aufeinanderfolgende Fehlschläge werden mit Backoff (1–30 s) behandelt; nach 5 schnellen Fehlschlägen endet der Stream, damit der Client sauber neu verbindet. Restarts und Fehler erscheinen in `/api/status`.
 - **Deutsche Weboberfläche** für Übersicht, Sender, EPG, HDHomeRun und Einstellungen – responsive, ohne externe CDN-Abhängigkeiten.
@@ -288,7 +289,7 @@ VLC, Kodi oder andere IPTV-Clients können die M3U-Playlist sowie die XMLTV-URL 
 - `GET /healthz` – Liveness-Healthcheck
 - `GET /readyz` – Readiness (200 nur, wenn Quelle verbunden und FFmpeg verfügbar ist)
 - `GET /metrics` – Prometheus-Metriken (Tuner, Streams, Restarts, Bytes, Sender, EPG, Verbindung, FFmpeg)
-- `/api/status`, `/api/channels`, `/api/channels/:id/test`, `/api/settings`, `/api/source`, `/api/credentials`, `/api/backup`, `/api/backup/restore`, `/api/logs`, `/api/logs/download`, `/api/epg/refresh`, `/api/tuners/:id` – Verwaltungs-API der Oberfläche
+- `/api/status`, `/api/stats`, `/api/channels`, `/api/channels/:id/test`, `/api/settings`, `/api/source`, `/api/credentials`, `/api/backup`, `/api/backup/restore`, `/api/logs`, `/api/logs/download`, `/api/epg/refresh`, `/api/tuners/:id` – Verwaltungs-API der Oberfläche
 
 **Zugriffsschutz:** Standardmäßig sind die HDHomeRun-Endpunkte und die Verwaltungs-API nicht passwortgeschützt – betreibe die Anwendung nur in einem vertrauenswürdigen Netzwerk und veröffentliche sie nicht direkt im Internet. Mit `TVPROXY_API_TOKEN` lässt sich die Verwaltungs-API (`/api/*`) per Token (Header `X-API-Token` oder `Authorization: Bearer …`) schützen; die Oberfläche fragt das Token dann beim ersten Zugriff ab. Fehlgeschlagene Token-Versuche werden pro Client-IP begrenzt (10 in 5 Minuten). HDHomeRun-, XMLTV-, M3U-, Health- und Metrics-Endpunkte bleiben für Medienserver offen. Anmelde- und OTP-Aufrufe sind zusätzlich auf 12 Versuche pro 5 Minuten begrenzt. Für Fernzugriff weiterhin einen Reverse-Proxy mit TLS verwenden.
 
@@ -350,7 +351,7 @@ Dieses Projekt ist kein offizielles Zattoo-Produkt. Die Nutzung erfolgt auf eige
 
 ```bash
 npm run typecheck        # TypeScript-Prüfung
-npm test                 # 101 automatisierte Tests (nur Mocks und Demo-Modus, keine echten Logins)
+npm test                 # 104 automatisierte Tests (nur Mocks und Demo-Modus, keine echten Logins)
 npm run build            # Produktions-Build nach dist/
 npm run dev              # Entwicklungsserver mit Neuladen
 ```
@@ -405,6 +406,7 @@ src/
   services/
     channels-service.ts    Sender-Cache, GuideNumbers, Aktivierung
     epg-service.ts         EPG-Cache, 5-Stunden-Fenster, XMLTV-Cache
+    stats-service.ts       Nutzungsstatistiken, Durchsatz-Verlauf, stats.json
   streaming/
     tuners.ts              Tuner-Manager
     ffmpeg.ts              FFmpeg-Start, Fehlerausgabe, erster Ausgabeblock

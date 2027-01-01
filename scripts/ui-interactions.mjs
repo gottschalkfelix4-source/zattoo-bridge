@@ -153,6 +153,16 @@ try {
     return status.app.source === 'demo' && status.connection.state === 'connected' && status.channels.enabled === 9;
   }, 'Quelle Demo wieder aktiv');
 
+  // Statistik-Dashboard
+  await page.goto(`${base}/#/stats`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#stats-cards .stat-card', { timeout: 15000 });
+  await page.waitForSelector('#stats-top-channels .stats-table', { timeout: 10000 });
+  await page.waitForSelector('#stats-system .stats-kv', { timeout: 10000 });
+  assert.equal(await page.locator('.nav-item[data-route="stats"][aria-current="page"]').count(), 1);
+  assert.match(await page.locator('#stats-top-channels').innerText(), /Das Erste HD/);
+  assert.match(await page.locator('#stats-system').innerText(), /FFmpeg/);
+  assert.match(await page.locator('#stats-cards').innerText(), /Streams gesamt/);
+
   // Kopieren-Button und Toast
   await page.goto(`${base}/#/overview`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#ov-hero .hero-card');
