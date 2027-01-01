@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -25,6 +26,25 @@ describe('SecretBox', () => {
     expect(token).not.toContain('test@example.com');
     expect(token).not.toContain('super-geheim');
     expect(box.decrypt(token)).toEqual({ email: 'test@example.com', password: 'super-geheim' });
+  });
+
+  it('entschlüsselt bestehende Daten, die mit der alten SHA-256-Passphrase abgeleitet wurden', async () => {
+    const dir = await tempDir();
+    const passphrase = 'meine-lange-passphrase';
+    // Altes Format simulieren: AES-256-GCM mit ungesalzenem SHA-256-Schlüssel.
+    const legacyKey = createHash('sha256').update(passphrase, 'utf8').digest();
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', legacyKey, iv);
+    cipher.setAAD(Buffer.from('zattoo-hdhomerun-bridge/credentials/v1', 'utf8'));
+    const ciphertext = Buffer.concat([cipher.update(JSON.stringify({ email: 'alt@example.com', password: 'alt' }), 'utf8'), cipher.final()]);
+    const token = `v1.${iv.toString('base64url')}.${cipher.getAuthTag().toString('base64url')}.${ciphertext.toString('base64url')}`;
+
+    const box = await SecretBox.open(dir, passphrase);
+    expect(box.decrypt(token)).toEqual({ email: 'alt@example.com', password: 'alt' });
+    // Neu verschlüsselte Daten nutzen den scrypt-Schlüssel.
+    const fresh = box.encrypt({ secret: 'neu' });
+    const reopened = await SecretBox.open(dir, passphrase);
+    expect(reopened.decrypt(fresh)).toEqual({ secret: 'neu' });
   });
 
   it('kann mit einer anderen master.key nicht entschlüsseln', async () => {

@@ -1,12 +1,16 @@
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ConfigStore } from './config.js';
 import { AppError, errorToPublic } from './errors.js';
 import { registerApiRoutes } from './http/api-routes.js';
 import { registerHdhrRoutes } from './http/hdhr-routes.js';
+import { RateLimiter } from './http/rate-limit.js';
+import { DiscoveryResponder } from './http/discovery.js';
+import { firstLanIPv4 } from './http/base-url.js';
 import { Runtime, type SourceContext } from './runtime.js';
 import { CredentialStore, MagentaSessionStore, SecretBox } from './security/secret-box.js';
 import { ChannelsService } from './services/channels-service.js';
@@ -48,6 +52,7 @@ export interface ApplicationInstance {
   ffmpeg: FfmpegRunner;
   widevine: WidevineService;
   fairplay: FairPlayProxy;
+  discovery: DiscoveryResponder;
   logger: Logger;
   dataDir: string;
   sourceKind: SourceKind;
@@ -85,6 +90,9 @@ export async function createApplication(options: CreateApplicationOptions): Prom
   const logger = options.logger ?? new Logger();
   const dataDir = path.resolve(options.dataDir);
   await mkdir(dataDir, { recursive: true });
+  if (env.TVPROXY_LOG_FILE !== '0' && !logger.logFilePath) {
+    logger.attachFile(path.join(dataDir, 'tvproxy.log'));
+  }
   const requestedSource: SourceKind = options.source ?? 'zattoo';
 
   // Persistierte Quelle (aus der Oberfläche gewählt) schlägt den Startwert.
@@ -182,6 +190,19 @@ export async function createApplication(options: CreateApplicationOptions): Prom
   const ffmpeg = new FfmpegRunner(() => configStore.get().ffmpegPath, logger);
   const streams = new StreamService(tuners, currentBundle.adapter, ffmpeg, configStore, logger);
   const runtime = new Runtime({ configStore, source: sourceContext, channels, epg, ffmpeg, tuners, logger });
+  const discovery = new DiscoveryResponder(() => {
+    const config = configStore.get();
+    const port = env.PORT?.trim() || '8300';
+    return {
+      deviceId: config.deviceId,
+      tunerCount: tuners.getTunerCount(),
+      baseUrl: config.publicUrl || `http://${firstLanIPv4() ?? 'localhost'}:${port}`,
+    };
+  }, logger);
+  if (env.TVPROXY_DISCOVERY === '1') {
+    const discoveryPort = Number(env.TVPROXY_DISCOVERY_PORT ?? 65001);
+    discovery.start(Number.isInteger(discoveryPort) && discoveryPort > 0 && discoveryPort <= 65535 ? discoveryPort : 65001);
+  }
 
   configStore.on('changed', ({ changedKeys, config }) => {
     if (changedKeys.includes('tunerCount')) tuners.setTunerCount(config.tunerCount);
@@ -229,6 +250,36 @@ export async function createApplication(options: CreateApplicationOptions): Prom
   app.use(securityHeaders);
   app.use(express.json({ limit: '100kb' }));
 
+  // Optionale Token-Sperre nur für die Verwaltungs-API. HDHomeRun-, XMLTV-,
+  // M3U- und Health-Endpunkte bleiben für Medienserver offen.
+  const apiToken = env.TVPROXY_API_TOKEN?.trim();
+  if (apiToken) {
+    const authFailures = new RateLimiter(5 * 60_000, 10);
+    const expectedHash = createHash('sha256').update(apiToken, 'utf8').digest();
+    const tokenMatches = (value: string): boolean => {
+      const actual = createHash('sha256').update(value, 'utf8').digest();
+      return timingSafeEqual(actual, expectedHash);
+    };
+    app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+      const header = req.get('x-api-token');
+      const bearer = req.get('authorization')?.replace(/^Bearer\s+/i, '');
+      const provided = (header || bearer || '').trim();
+      if (provided && tokenMatches(provided)) {
+        next();
+        return;
+      }
+      const client = (req.ip || req.socket.remoteAddress || 'unbekannt').replace(/^::ffff:/, '');
+      const limit = authFailures.consume(client);
+      res.setHeader('Cache-Control', 'no-store');
+      if (!limit.allowed) {
+        res.setHeader('Retry-After', String(Math.ceil(limit.retryAfterMs / 1000)));
+        res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'Zu viele fehlgeschlagene Anmeldeversuche. Bitte kurz warten.' } });
+        return;
+      }
+      res.status(401).json({ error: { code: 'UNAUTHORIZED', message: 'API-Token erforderlich oder ungültig.' } });
+    });
+  }
+
   registerHdhrRoutes(app, { configStore, channels, tuners, streams });
 
   const publicDir = options.publicDir ?? defaultPublicDir();
@@ -246,6 +297,32 @@ export async function createApplication(options: CreateApplicationOptions): Prom
     logger.warn('server', `Web-Oberfläche nicht gefunden: ${publicDir}`);
   }
 
+  async function fileUpdatedAt(filePath: string): Promise<string | null> {
+    try {
+      return (await stat(filePath)).mtime.toISOString();
+    } catch {
+      return null;
+    }
+  }
+
+  async function sourceInfo(): Promise<Array<{ kind: SourceKind; selected: boolean; configured: boolean; channelsCachedAt: string | null; epgCachedAt: string | null }>> {
+    const kinds: SourceKind[] = ['zattoo', 'magenta', 'demo'];
+    const result = [];
+    for (const kind of kinds) {
+      let configured = true;
+      if (kind === 'zattoo') configured = (await buildCredentialStore('zattoo').info().catch(() => ({ configured: false }))).configured;
+      else if (kind === 'magenta') configured = (await magentaSession.load().catch(() => null)) !== null;
+      result.push({
+        kind,
+        selected: kind === currentKind,
+        configured,
+        channelsCachedAt: await fileUpdatedAt(ChannelsService.cachePath(dataDir, kind)),
+        epgCachedAt: await fileUpdatedAt(EpgService.cachePath(dataDir, kind)),
+      });
+    }
+    return result;
+  }
+
   registerApiRoutes(app, {
     configStore,
     source: sourceContext,
@@ -253,8 +330,10 @@ export async function createApplication(options: CreateApplicationOptions): Prom
     epg,
     tuners,
     ffmpeg,
+    streams,
     runtime,
     logger,
+    sourceInfo,
   });
 
   app.use((req: Request, res: Response) => {
@@ -298,6 +377,7 @@ export async function createApplication(options: CreateApplicationOptions): Prom
     ffmpeg,
     widevine,
     fairplay,
+    discovery,
     logger,
     dataDir,
     get sourceKind() { return currentKind; },

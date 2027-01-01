@@ -18,3 +18,8 @@ services:
       # - TVPROXY_ZATTOO_PASSWORD=dein-passwort
       # Optional eigener Schlüssel für credentials.enc (Hex/Base64/Passphrase):
       # - TVPROXY_MASTER_KEY=
+      # Optionaler Token-Schutz nur für die Verwaltungs-API (/api/*):
+      # - TVPROXY_API_TOKEN=ein-langes-geheimes-token
+      # Optional: HDHomeRun-UDP-Discovery (benötigt gemappten UDP-Port 65001):
+      # - TVPROXY_DISCOVERY=1
+  # Für UDP-Discovery zusätzlich unter ports: ergänzen: - "65001:65001/udp"

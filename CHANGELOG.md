@@ -10,4 +10,7 @@
 - `ConfigStore` serialisiert parallele Updates; Zugangsdaten werden atomar geschrieben.
 - `/readyz` (Readiness) neben `/healthz` (Liveness); `X-Forwarded-*` wird nur mit `TVPROXY_TRUST_PROXY=1` vertraut.
 - Logger-Redaction erkennt auch kurze JWTs; Log-Level gilt jetzt auch für den Ringpuffer.
-- Tests: 79 automatisierte Tests (nur Mocks und Demo-Modus, keine echten Logins), darunter Quellenwechsel-End-to-End, Config-Serialisierung und Stream-Validierung.
+- Optionaler Token-Schutz nur für die Verwaltungs-API (`TVPROXY_API_TOKEN`, UI fragt das Token ab), Rate-Limit für Anmelde-/OTP-Versuche, Host-Allowlist (`TVPROXY_ALLOWED_HOSTS`), scrypt für `TVPROXY_MASTER_KEY`-Passphrasen mit Legacy-Fallback.
+- Qualitäts-Override pro Sender (API + Senderliste), Stream-Selbsttest pro Sender, Backup/Restore der Einstellungen, Logdatei mit Rotation und Download, Prometheus-Metriken unter `/metrics`, Restart-/Fehleranzeige pro Tuner, periodischer FFmpeg-Check.
+- `config.json` mit Versionsfeld und automatischer Migration von Version 1; neutraler Standard-Gerätename „HDHomeRun Bridge“; optionale HDHomeRun-UDP-Discovery (`TVPROXY_DISCOVERY=1`); M3U mit `tvg-name`; optionale EPG-Bilder in „Jetzt im TV“.
+- Tests: 98 automatisierte Tests (nur Mocks und Demo-Modus, keine echten Logins), darunter Quellenwechsel-End-to-End, Config-Migration/-Serialisierung, Stream-Validierung, Auth/Rate-Limit, Backup/Restore, Discovery-Pakete und Streamtest.

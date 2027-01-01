@@ -19,7 +19,11 @@ Eine lokale Anwendung, die ein **eigenes Zattoo-Abo** als **HDHomeRun-Netzwerktu
 - **MPEG-TS-Streaming** über FFmpeg (Remux, kein Neukodieren der Zattoo-Streams; Widevine-CENC wird beim Remuxen mit den ermittelten Schlüsseln entschlüsselt). Clients erhalten einen klassischen `video/mp2t`-Stream unter `/auto/v<GuideNumber>`.
 - **EPG als XMLTV** unter `/epg.xml` und `/epg.xml.gz`, inklusive korrekter Sommer-/Winterzeit-Offsets, Genres/Kategorien, Episodeninformationen, Bildern und Altersfreigaben, soweit Zattoo sie liefert.
 - **EPG-Cache** mit automatischer Aktualisierung in 5-Stunden-Fenstern. Bei Teilausfällen bleiben vorhandene Daten erhalten.
-- **M3U-Playlist** unter `/playlist.m3u` als Alternative für IPTV-Clients oder Tvheadend.
+- **M3U-Playlist** unter `/playlist.m3u` (inkl. `tvg-name`/`tvg-logo`) als Alternative für IPTV-Clients oder Tvheadend.
+- **Qualität pro Sender:** Optional lässt sich in der Senderliste für einzelne Sender HD, SD oder die beste Qualität erzwingen – unabhängig von der globalen Einstellung.
+- **Stream-Selbsttest in der Oberfläche:** Pro Sender testet die Bridge Auflösung und FFmpeg-Start kurz an und zeigt Stream-Typ, Dauer und ersten Datenblock (belegt dafür kurz einen Tuner).
+- **Diagnose & Betrieb:** Optionaler Token-Schutz nur für `/api/*`, Rate-Limit für Anmeldeversuche, rotierende Logdatei mit Download, `/metrics` für Prometheus, Backup/Restore der Einstellungen ohne Geheimnisse, automatische `config.json`-Migrationen und optionale HDHomeRun-UDP-Discovery.
+- **Stream-Stabilität:** Bricht FFmpeg mitten im Stream ab, löst die Bridge den Stream neu auf und startet ihn bis zu dreimal neu; Restarts und Fehler erscheinen in `/api/status`.
 - **Deutsche Weboberfläche** für Übersicht, Sender, EPG, HDHomeRun und Einstellungen – responsive, ohne externe CDN-Abhängigkeiten.
 - **Demo-Modus** mit synthetischen Sendern, EPG und Teststream, um Oberfläche und Endpunkte ohne Zattoo-Konto auszuprobieren.
 - **Sicherheit**: Zugangsdaten werden lokal mit AES-256-GCM verschlüsselt, Passwörter und Cookies verlassen den Server nicht, Logs redigieren URLs und Tokens.
@@ -182,7 +186,7 @@ Konten mit Zwei-Faktor-Anmeldung werden derzeit nicht unterstützt.
 
 Die Oberfläche zeigt die passenden Adressen mit der erkannten LAN-IP an. Über **Einstellungen → Öffentliche Basis-URL** kann eine feste Adresse (z. B. für einen Reverse-Proxy) vorgegeben werden.
 
-> Die UDP-Broadcast-Erkennung von HDHomeRun-Geräten wird nicht implementiert. Füge die Bridge deshalb in den Medienservern **manuell per Adresse/URL** hinzu.
+> Optional kann die HDHomeRun-UDP-Discovery (Port 65001) mit `TVPROXY_DISCOVERY=1` aktiviert werden; in Docker/Unraid muss dafür zusätzlich UDP-Port 65001 veröffentlicht werden. Manche Clients erwarten HTTP auf Port 80 – falls die automatische Erkennung nicht greift, füge die Bridge **manuell per Adresse/URL** (inklusive Port 8300) hinzu.
 
 ### Jellyfin
 
@@ -223,7 +227,7 @@ VLC, Kodi oder andere IPTV-Clients können die M3U-Playlist sowie die XMLTV-URL 
 
 | Einstellung | Bedeutung |
 |---|---|
-| Bevorzugte Bildqualität | **HD bevorzugen** (Standard, mit SD-Fallback), **SD bevorzugen** oder **Beste verfügbare Qualität** (inkl. UHD, falls mit klarem Stream-Typ verfügbar) |
+| Bevorzugte Bildqualität | **HD bevorzugen** (Standard, mit SD-Fallback), **SD bevorzugen** oder **Beste verfügbare Qualität** (inkl. UHD, falls mit klarem Stream-Typ verfügbar); pro Sender in der Senderliste überschreibbar |
 | Tuner-Anzahl | 1–16 gleichzeitige Streams; wird an HDHomeRun-Clients gemeldet und durchgesetzt |
 | EPG-Tiefe | 1–14 Tage in die Zukunft |
 | Vergangenheit | 0–48 Stunden rückwirkend |
@@ -244,6 +248,11 @@ VLC, Kodi oder andere IPTV-Clients können die M3U-Playlist sowie die XMLTV-URL 
 | `TVPROXY_DATA_DIR` | `./data` | Datenverzeichnis |
 | `TVPROXY_SOURCE` | `zattoo` | Startwert der Quelle (`zattoo`, `magenta`, `demo`); in der Oberfläche danach ohne Neustart wechselbar |
 | `TVPROXY_TRUST_PROXY` | – | `1` vertraut auf `X-Forwarded-Proto`/`Host` eines Reverse-Proxys |
+| `TVPROXY_API_TOKEN` | – | Optionaler Token-Schutz nur für `/api/*` (Header `X-API-Token` oder `Authorization: Bearer …`); HDHomeRun/XMLTV/M3U bleiben offen |
+| `TVPROXY_ALLOWED_HOSTS` | – | Optional: kommagetrennte Host-Header (Host oder Host:Port), die in generierten URLs übernommen werden dürfen; fremde Hosts fallen auf `localhost`/öffentliche Basis-URL zurück |
+| `TVPROXY_DISCOVERY` | – | `1` aktiviert HDHomeRun-UDP-Discovery auf Port 65001 (Antwort enthält Device-ID, Tuner-Anzahl und Basis-URL) |
+| `TVPROXY_DISCOVERY_PORT` | `65001` | Abweichender UDP-Port für die Discovery |
+| `TVPROXY_LOG_FILE` | `tvproxy.log` | Logdatei im Datenordner (max. 2 MB, eine `.1`-Sicherung); `0` deaktiviert die Datei |
 | `TVPROXY_ZATTOO_EMAIL` | – | Zattoo-Login aus der Umgebung |
 | `TVPROXY_ZATTOO_PASSWORD` | – | Zattoo-Passwort aus der Umgebung |
 | `TVPROXY_MASTER_KEY` | – | Optionaler Schlüssel für die Credential-Verschlüsselung (Hex, Base64 oder Passphrase) |
@@ -277,9 +286,10 @@ VLC, Kodi oder andere IPTV-Clients können die M3U-Playlist sowie die XMLTV-URL 
 - `GET /playlist.m3u` – M3U-Playlist der aktivierten Sender
 - `GET /healthz` – Liveness-Healthcheck
 - `GET /readyz` – Readiness (200 nur, wenn Quelle verbunden und FFmpeg verfügbar ist)
-- `/api/status`, `/api/channels`, `/api/settings`, `/api/source`, `/api/credentials`, `/api/epg/refresh`, `/api/tuners/:id`, `/api/logs` – Verwaltungs-API der Oberfläche
+- `GET /metrics` – Prometheus-Metriken (Tuner, Streams, Restarts, Bytes, Sender, EPG, Verbindung, FFmpeg)
+- `/api/status`, `/api/channels`, `/api/channels/:id/test`, `/api/settings`, `/api/source`, `/api/credentials`, `/api/backup`, `/api/backup/restore`, `/api/logs`, `/api/logs/download`, `/api/epg/refresh`, `/api/tuners/:id` – Verwaltungs-API der Oberfläche
 
-**Keine Authentifizierung:** Die HDHomeRun-Endpunkte und die Verwaltungs-API sind nicht passwortgeschützt. Betreibe die Anwendung nur in einem vertrauenswürdigen Netzwerk und veröffentliche sie nicht direkt im Internet. Für Fernzugriff einen Reverse-Proxy mit Authentifizierung/TLS verwenden; die HDHomeRun-Endpunkte müssen für den Medienserver erreichbar bleiben.
+**Zugriffsschutz:** Standardmäßig sind die HDHomeRun-Endpunkte und die Verwaltungs-API nicht passwortgeschützt – betreibe die Anwendung nur in einem vertrauenswürdigen Netzwerk und veröffentliche sie nicht direkt im Internet. Mit `TVPROXY_API_TOKEN` lässt sich die Verwaltungs-API (`/api/*`) per Token (Header `X-API-Token` oder `Authorization: Bearer …`) schützen; die Oberfläche fragt das Token dann beim ersten Zugriff ab. Fehlgeschlagene Token-Versuche werden pro Client-IP begrenzt (10 in 5 Minuten). HDHomeRun-, XMLTV-, M3U-, Health- und Metrics-Endpunkte bleiben für Medienserver offen. Anmelde- und OTP-Aufrufe sind zusätzlich auf 12 Versuche pro 5 Minuten begrenzt. Für Fernzugriff weiterhin einen Reverse-Proxy mit TLS verwenden.
 
 ## Senderauswahl und DRM
 
@@ -323,7 +333,8 @@ XMLTV-Beispiel:
 
 ## Sicherheit und Datenschutz
 
-- **Verschlüsselung:** Zugangsdaten werden mit AES-256-GCM verschlüsselt (`data/credentials.enc`). Der Schlüssel liegt in `data/master.key` (Dateirechte 0600, soweit das Betriebssystem dies unterstützt) oder kommt aus `TVPROXY_MASTER_KEY`.
+- **Verschlüsselung:** Zugangsdaten werden mit AES-256-GCM verschlüsselt (`data/credentials.enc`). Der Schlüssel liegt in `data/master.key` (Dateirechte 0600, soweit das Betriebssystem dies unterstützt) oder kommt aus `TVPROXY_MASTER_KEY`. Hex- und Base64-Schlüssel werden direkt verwendet; Klartext-Passphrasen werden per scrypt abgeleitet (der frühere SHA-256-Schlüssel bleibt nur zum Entschlüsseln bestehender Dateien erhalten).
+- **Logdatei:** Logs werden zusätzlich rotierend in `data/tvproxy.log` geschrieben (max. 2 MB, eine Sicherung) und können in der Oberfläche heruntergeladen werden; URLs und Tokens werden dabei weiterhin redigiert.
 - **Widevine-CDM:** `data/widevine.wvd` enthält die Geräteidentität (Client-ID und privaten Schlüssel) des Widevine-L3-CDM. Sie bleibt lokal, wird nie an Clients ausgeliefert und sollte nicht öffentlich geteilt werden. Lizenz-URLs werden nicht geloggt.
 - **Kein Schlüssel-Backup?** Geht `master.key` verloren, kann `credentials.enc` nicht entschlüsselt werden. Zugangsdaten müssen dann neu eingegeben werden.
 - **Kein Passwort im Browser:** Die API liefert nur E-Mail und Quelle (`stored`/`environment`) zurück. Das Passwortfeld ist immer leer.
@@ -338,7 +349,7 @@ Dieses Projekt ist kein offizielles Zattoo-Produkt. Die Nutzung erfolgt auf eige
 
 ```bash
 npm run typecheck        # TypeScript-Prüfung
-npm test                 # 79 automatisierte Tests (nur Mocks und Demo-Modus, keine echten Logins)
+npm test                 # 98 automatisierte Tests (nur Mocks und Demo-Modus, keine echten Logins)
 npm run build            # Produktions-Build nach dist/
 npm run dev              # Entwicklungsserver mit Neuladen
 ```
@@ -354,6 +365,7 @@ Die automatisierten Tests decken ab:
 - Tuner-Limitierung und Änderung der Tuner-Anzahl
 - Verschlüsselung der Zugangsdaten
 - End-to-End im Demo-Modus: HDHomeRun-Endpunkte, Lineup, XMLTV plain/gzip, M3U, Sender-Toggles, Tuner-Anzahl, echte FFmpeg-MPEG-TS-Streams und Trennen über die API
+- Quellenwechsel zur Laufzeit, Config-Migration und -Serialisierung, Qualitäts-Override pro Sender, Stream-Selbsttest, Backup/Restore, API-Token/Rate-Limit, Host-Allowlist, Logdatei/Download, Prometheus-Metriken und HDHomeRun-Discovery-Pakete
 
 Die Tests im Demo-Modus verwenden echtes FFmpeg. Der Live-Abruf von Senderliste und EPG gegen `zattoo.com` sowie Token/`hello` wurden während der Entwicklung mit der beobachteten API geprüft; ein vollständiger Live-Login mit einem kostenpflichtigen Konto ist nicht Teil der automatisierten Tests, da kein Testkonto hinterlegt ist.
 
@@ -417,7 +429,7 @@ docs/screenshots/          Screenshots der Oberfläche
 | **RTL/VOX nur 1280×720 statt 1920×1080** | Zattoo begrenzt den Widevine-Stream per `drm_limit_applied`. Die Bridge versucht dann automatisch das FairPlay-HLS-Upgrade (`hls7_fairplay`); die Logs zeigen `FairPlay-HLS (1080p) … aktiviert` bei Erfolg und `FairPlay-Upgrade … fehlgeschlagen` mit Grund beim Fallback auf Widevine-DASH. |
 | **Stream startet, bricht aber ab** | Zattoo-Sitzung oder URL abgelaufen, Netzwerkproblem oder Codec vom Client nicht unterstützt. Die Bridge remuxt nur; sie transkodiert nicht. Logs prüfen. |
 | **EPG leer oder unvollständig** | Auf der EPG-Seite aktualisieren. Bei Teilfehlern werden vorhandene Daten behalten und eine Warnung angezeigt. EPG-Tiefe und Zeitzone in den Einstellungen prüfen. |
-| **HDHomeRun-Gerät wird nicht automatisch gefunden** | UDP-Discovery ist nicht implementiert. Gerät manuell mit der angezeigten URL inklusive Port hinzufügen. |
+| **HDHomeRun-Gerät wird nicht automatisch gefunden** | `TVPROXY_DISCOVERY=1` aktivieren und UDP-Port 65001 veröffentlichen; manche Clients erwarten den HTTP-Port 80. Alternativ Gerät manuell mit der angezeigten URL inklusive Port hinzufügen. |
 | **Medienserver erreicht die Bridge nicht** | `HOST=0.0.0.0`, Firewall-Regel für den Port (Standard 8300) und LAN-IP prüfen. Die App darf nicht nur auf `127.0.0.1` lauschen. |
 | **Port 8300 belegt** | `PORT` in `.env` ändern und die neuen URLs im Medienserver anpassen. |
 | **Zattoo ändert die API** | Die Web-API ist nicht dokumentiert. Ggf. `ZATTOO_APP_VERSION` anpassen oder ein Update der Anwendung verwenden. Logs zeigen den fehlgeschlagenen Schritt, ohne Zugangsdaten oder Tokens. |

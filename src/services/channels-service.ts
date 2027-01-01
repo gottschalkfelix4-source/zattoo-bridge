@@ -36,7 +36,7 @@ export class ChannelsService extends EventEmitter {
   ) {
     super();
     this.configStore.on('changed', ({ changedKeys }) => {
-      if (changedKeys.includes('disabledChannels') || changedKeys.includes('qualityPreference')) {
+      if (changedKeys.includes('disabledChannels') || changedKeys.includes('qualityPreference') || changedKeys.includes('channelQuality')) {
         this.rebuild();
         void this.persistCache();
         this.emit('changed');
@@ -163,8 +163,10 @@ export class ChannelsService extends EventEmitter {
     let nextFree = 1;
 
     // Erst Qualitätsauswahl treffen, damit nur nutzbare Sender Nummern erhalten.
+    // Pro-Sender-Override schlägt die globale Qualitätseinstellung.
+    const preferenceFor = (cid: string) => config.channelQuality[cid] ?? config.qualityPreference;
     const provisional = this.rawCatalog.channels.map((raw) => {
-      const choice = buildChannel(raw, config.qualityPreference, false, null);
+      const choice = buildChannel(raw, preferenceFor(raw.cid), false, null);
       return { raw, choice };
     });
 
@@ -180,9 +182,9 @@ export class ChannelsService extends EventEmitter {
     }
 
     this.numbers = nextNumbers;
-    this.channels = provisional.map(({ raw, choice }) => {
+    this.channels = provisional.map(({ raw }) => {
       const number = nextNumbers.get(raw.cid) ?? null;
-      const built = buildChannel(raw, config.qualityPreference, !disabled.has(raw.cid), number);
+      const built = buildChannel(raw, preferenceFor(raw.cid), !disabled.has(raw.cid), number);
       // buildChannel berechnet die Auswahl erneut; die Nummer bleibt auch bei deaktivierten Sendern stabil.
       return built;
     });
@@ -199,6 +201,13 @@ export class ChannelsService extends EventEmitter {
     if (enabled) disabled.delete(id);
     else disabled.add(id);
     await this.configStore.setDisabledChannels([...disabled]);
+    return this.getChannelById(id) ?? channel;
+  }
+
+  async setChannelQuality(id: string, preference: 'hd' | 'sd' | 'best' | null): Promise<Channel> {
+    const channel = this.getChannelById(id);
+    if (!channel) throw new AppError('CHANNEL_NOT_FOUND', 'Sender nicht gefunden.', 404);
+    await this.configStore.setChannelQuality(id, preference);
     return this.getChannelById(id) ?? channel;
   }
 

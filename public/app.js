@@ -71,7 +71,7 @@
       active: tuners.active,
       available: tuners.available,
       overcommitted: tuners.overcommitted,
-      items: (tuners.items || []).map((item) => [item.id, item.tuner, item.channelId, item.channelName, item.stage, item.client, item.quality, item.streamType]),
+      items: (tuners.items || []).map((item) => [item.id, item.tuner, item.channelId, item.channelName, item.stage, item.client, item.quality, item.streamType, item.restarts, item.lastError]),
     });
   }
 
@@ -109,6 +109,8 @@
     hdhr: { tunerPending: null, savingTuners: false, nameDirty: false, savingName: false },
     settings: { dirty: false, saving: false, savedAt: 0, accountBusy: false, emailDirty: false, otpRequired: false, devicePollBusy: false, devicePollTimer: null },
     epgLocalBusy: false,
+    authToken: localStorage.getItem('tvproxy_api_token') || '',
+    streamTests: {},
   };
 
   function providerName() {
@@ -206,8 +208,48 @@
     return 'NICHT KONFIGURIERT';
   }
 
+  function authHeaders() {
+    return state.authToken ? { 'X-API-Token': state.authToken } : {};
+  }
+
+  function showAuthGate(message = '') {
+    let gate = document.getElementById('auth-gate');
+    if (!gate) {
+      gate = document.createElement('div');
+      gate.id = 'auth-gate';
+      gate.className = 'auth-gate';
+      gate.innerHTML = `<form class="auth-card" id="auth-form">
+        <p class="eyebrow">Zugriffsschutz</p>
+        <h2>API-Token eingeben</h2>
+        <p class="field-hint">Für diese Instanz ist <strong>TVPROXY_API_TOKEN</strong> gesetzt. Das Token wird nur lokal in diesem Browser gespeichert.</p>
+        <input class="input" id="auth-token-input" type="password" autocomplete="off" spellcheck="false" placeholder="API-Token" required>
+        <p class="field-hint is-error" id="auth-error"></p>
+        <button class="btn btn-primary" type="submit">${svg('shield')} Anmelden</button>
+      </form>`;
+      document.body.appendChild(gate);
+      gate.querySelector('#auth-form').addEventListener('submit', (event) => {
+        event.preventDefault();
+        const input = document.getElementById('auth-token-input');
+        const value = input ? input.value.trim() : '';
+        if (!value) return;
+        state.authToken = value;
+        localStorage.setItem('tvproxy_api_token', value);
+        gate.hidden = true;
+        void refreshData().then(() => loadChannels(false));
+      });
+    }
+    gate.hidden = false;
+    const errorEl = document.getElementById('auth-error');
+    if (errorEl) errorEl.textContent = message;
+    const input = document.getElementById('auth-token-input');
+    if (input) {
+      input.value = '';
+      setTimeout(() => input.focus(), 30);
+    }
+  }
+
   async function api(url, options = {}) {
-    const init = { method: options.method || 'GET', headers: { Accept: 'application/json' } };
+    const init = { method: options.method || 'GET', headers: { Accept: 'application/json', ...authHeaders() } };
     if (options.body !== undefined) {
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(options.body);
@@ -226,12 +268,37 @@
       data = null;
     }
     if (!response.ok) {
+      const code = data && data.error ? data.error.code : undefined;
       const message = data && data.error && data.error.message ? data.error.message : `Anfrage fehlgeschlagen (HTTP ${response.status}).`;
       const error = new Error(message);
-      error.code = data && data.error ? data.error.code : undefined;
+      error.code = code;
+      if (response.status === 401 && code === 'UNAUTHORIZED') {
+        showAuthGate(state.authToken ? 'Token wurde abgelehnt.' : '');
+      }
       throw error;
     }
     return data;
+  }
+
+  async function downloadFromApi(url, filename) {
+    try {
+      const response = await fetch(url, { headers: authHeaders() });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(data?.error?.message || `Download fehlgeschlagen (HTTP ${response.status}).`);
+      }
+      const blob = await response.blob();
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+      toast('Datei heruntergeladen.', 'success');
+    } catch (error) {
+      toast(error.message, 'error');
+    }
   }
 
   function toast(message, type = 'success') {
@@ -541,7 +608,7 @@
             <div id="ov-urls" class="url-list">${loadingBlock()}</div>
           </section>
           <section class="panel">
-            <div class="panel-head"><div><p class="eyebrow">Protokoll</p><h2>Aktivität</h2></div><button class="icon-btn" type="button" data-action="refresh-all" aria-label="Aktivität aktualisieren" title="Aktualisieren">${svg('refresh')}</button></div>
+            <div class="panel-head"><div><p class="eyebrow">Protokoll</p><h2>Aktivität</h2></div><div style="display:flex;gap:6px"><button class="icon-btn" type="button" data-action="logs-download" aria-label="Protokoll herunterladen" title="Protokoll herunterladen">${svg('list')}</button><button class="icon-btn" type="button" data-action="refresh-all" aria-label="Aktivität aktualisieren" title="Aktualisieren">${svg('refresh')}</button></div></div>
             <div id="ov-logs" class="log-list">${loadingBlock()}</div>
           </section>
         </div>
@@ -707,6 +774,7 @@
                 <option value="demo">Demo (zum Ausprobieren)</option>
               </select>
               <p class="field-hint">Die Quelle lässt sich ohne Neustart wechseln. Gespeicherte Anmeldungen, Sender- und EPG-Caches bleiben je Quelle erhalten; laufende Streams werden beendet.</p>
+              <div id="source-status-list" class="source-status-list"></div>
             </div>
             <div id="account-demo-note" class="settings-demo-note" hidden>${svg('info')} Im Demo-Modus werden keine Zugangsdaten benötigt. Wähle oben eine echte Quelle, um dein Konto zu verbinden.</div>
             <div id="account-env-note" class="notice is-info" hidden></div>
@@ -799,6 +867,16 @@
             <button class="btn btn-primary" type="submit" id="settings-save-btn">${svg('check')} Einstellungen speichern</button>
           </div>
         </form>
+
+        <section class="panel">
+          <div class="panel-head"><div><p class="eyebrow">Wartung</p><h2>Sicherung &amp; Protokoll</h2></div></div>
+          <div class="settings-tools-row">
+            <button class="btn btn-sm btn-soft" type="button" data-action="backup-export">${svg('shield')} Sicherung exportieren</button>
+            <label class="btn btn-sm btn-ghost" style="cursor:pointer">${svg('refresh')} Sicherung importieren<input type="file" id="backup-import-input" accept="application/json,.json" hidden></label>
+            <button class="btn btn-sm btn-ghost" type="button" data-action="logs-download">${svg('list')} Protokoll herunterladen</button>
+          </div>
+          <p class="field-hint">Sicherungen enthalten Einstellungen, Senderauswahl, Qualitäts-Overrides und Gerätekennung – keine Zugangsdaten, Sitzungen oder Stream-Schlüssel.</p>
+        </section>
       </section>`;
     },
   };
@@ -850,6 +928,14 @@
       group.addEventListener('change', () => {
         state.channelFilters.group = group.value;
         renderChannelList();
+      });
+    }
+    const list = document.getElementById('channel-list');
+    if (list) {
+      list.addEventListener('change', (event) => {
+        const select = event.target.closest('[data-channel-quality]');
+        if (!select) return;
+        void setChannelQualityAction(select.dataset.channelQuality, select.value || null);
       });
     }
     updateFilterButtons();
@@ -911,6 +997,14 @@
     if (sourceSelect) {
       sourceSelect.addEventListener('change', () => {
         void switchSourceAction(sourceSelect.value);
+      });
+    }
+    const backupInput = document.getElementById('backup-import-input');
+    if (backupInput) {
+      backupInput.addEventListener('change', () => {
+        const file = backupInput.files && backupInput.files[0];
+        if (file) void importBackupFile(file);
+        backupInput.value = '';
       });
     }
     populateSettingsForm();
@@ -991,11 +1085,12 @@
       const stage = item.stage === 'streaming' ? '' : `<span class="stage">${escapeHtml(stageLabels[item.stage] || item.stage)}</span>`;
       const quality = item.quality ? `<span>${escapeHtml(String(item.quality).toUpperCase())}</span>` : '';
       const bitrate = `<span data-tuner-bitrate="${item.id}"${item.bitrateKbps > 0 ? '' : ' hidden'}>${item.bitrateKbps > 0 ? `${formatNumber(item.bitrateKbps)} kbit/s` : ''}</span>`;
+      const restarts = item.restarts > 0 ? `<span title="${escapeHtml(item.lastError || '')}">${item.restarts} Neustart${item.restarts === 1 ? '' : 's'}</span>` : '';
       rows.push(`<article class="tuner-row is-active${stageClass}">
         <div class="tuner-index">#${index + 1}</div>
         <div class="tuner-body">
           <div class="tuner-name"><span class="live-dot"></span><span>${escapeHtml(item.channelName)}</span>${extra}</div>
-          <div class="tuner-meta"><span>${escapeHtml(item.client)}</span><span data-tuner-elapsed="${item.id}">${formatDurationShort(item.elapsedSeconds)}</span>${quality}${bitrate}${stage}</div>
+          <div class="tuner-meta"><span>${escapeHtml(item.client)}</span><span data-tuner-elapsed="${item.id}">${formatDurationShort(item.elapsedSeconds)}</span>${quality}${bitrate}${restarts}${stage}</div>
         </div>
         ${allowStop ? `<button class="tuner-stop" type="button" data-action="tuner-stop" data-tuner-id="${item.id}" aria-label="Stream auf Tuner ${index + 1} beenden" title="Stream beenden">${svg('stop')}</button>` : ''}
       </article>`);
@@ -1010,7 +1105,9 @@
       const total = Math.max(1, item.stop - item.start);
       const percent = Math.min(100, Math.max(0, ((nowSeconds - item.start) / total) * 100));
       if (variant === 'epg') {
+        const image = item.imageUrl ? `<div class="epg-card-image"><img src="${escapeHtml(item.imageUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer"></div>` : '';
         return `<article class="epg-card">
+          ${image}
           <div class="epg-card-top"><div class="now-channel"><span class="channel-chip">${item.channelNumber !== null ? escapeHtml(item.channelNumber) : '–'}</span><span class="channel-name-small">${escapeHtml(item.channelName)}</span></div><span class="epg-card-time">${formatTime(item.start)}–${formatTime(item.stop)}</span></div>
           <h3>${escapeHtml(item.title)}</h3>
           ${item.subtitle ? `<p>${escapeHtml(item.subtitle)}</p>` : ''}
@@ -1201,6 +1298,8 @@
       loading: state.channelsLoading,
       error: state.channelsError,
       filters: state.channelFilters,
+      overrides: state.status?.settings?.channelQuality ?? {},
+      tests: state.streamTests,
       channels: state.channels.map((channel) => [channel.id, channel.name, channel.enabled, channel.eligible, channel.number, channel.status, channel.note, channel.quality, channel.hd, channel.sdFallback, channel.drmProtected, channel.logoUrl]),
     });
   }
@@ -1316,6 +1415,11 @@
       const stateInfo = channelStateInfo(channel);
       const logo = channel.logoUrl ? `<img class="channel-logo-img" src="${escapeHtml(channel.logoUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '';
       const note = channel.note ? ` · <span class="note">${escapeHtml(channel.note)}</span>` : '';
+      const override = state.status?.settings?.channelQuality?.[channel.id] || '';
+      const testResult = state.streamTests[channel.id];
+      const testHtml = testResult
+        ? `<div class="stream-test-result ${testResult.ok ? 'is-ok' : 'is-error'}">${escapeHtml(testResult.pending ? 'Streamtest läuft …' : testResult.ok ? `Streamtest ok: ${testResult.streamType} · ${Math.round(testResult.elapsedMs)} ms · ${formatNumber(testResult.bytes)} Bytes` : `Streamtest fehlgeschlagen: ${testResult.error}`)}</div>`
+        : '';
       const rowClass = !channel.eligible ? ' is-unavailable' : channel.enabled ? '' : ' is-off';
       return `<div class="channel-row${rowClass}" data-channel-row="${escapeHtml(channel.id)}">
         <div class="channel-num">${channel.number !== null ? escapeHtml(channel.number) : '–'}</div>
@@ -1323,9 +1427,19 @@
         <div class="channel-main">
           <div class="channel-name-line"><strong>${escapeHtml(channel.name)}</strong>${qualityBadges(channel)}</div>
           <div class="channel-sub">${escapeHtml(channel.group)} · ${escapeHtml(channel.id)}${note}</div>
+          ${testHtml}
         </div>
         <div class="state-cell"><span class="state-dot ${stateInfo.cls}"></span><span>${escapeHtml(stateInfo.label)}</span></div>
-        <button class="switch" type="button" role="switch" aria-checked="${channel.enabled}" aria-label="${escapeHtml(channel.name)} ${channel.enabled ? 'deaktivieren' : 'aktivieren'}" title="${channel.eligible ? (channel.enabled ? 'Deaktivieren' : 'Aktivieren') : 'Dieser Sender kann nicht aktiviert werden'}" data-action="toggle-channel" data-channel-id="${escapeHtml(channel.id)}" data-enable="${channel.enabled ? 'false' : 'true'}" ${!channel.eligible ? 'disabled' : ''}></button>
+        <div class="channel-controls">
+          ${channel.eligible ? `<select class="select channel-quality-select" data-channel-quality="${escapeHtml(channel.id)}" aria-label="Qualität für ${escapeHtml(channel.name)}" title="Qualität nur für diesen Sender">
+            <option value="" ${override === '' ? 'selected' : ''}>Qualität: global</option>
+            <option value="hd" ${override === 'hd' ? 'selected' : ''}>HD bevorzugen</option>
+            <option value="sd" ${override === 'sd' ? 'selected' : ''}>SD bevorzugen</option>
+            <option value="best" ${override === 'best' ? 'selected' : ''}>Beste Qualität</option>
+          </select>
+          <button class="btn btn-sm btn-ghost channel-test-btn" type="button" data-action="channel-stream-test" data-channel-id="${escapeHtml(channel.id)}" title="Stream kurz testen">Test</button>` : ''}
+          <button class="switch" type="button" role="switch" aria-checked="${channel.enabled}" aria-label="${escapeHtml(channel.name)} ${channel.enabled ? 'deaktivieren' : 'aktivieren'}" title="${channel.eligible ? (channel.enabled ? 'Deaktivieren' : 'Aktivieren') : 'Dieser Sender kann nicht aktiviert werden'}" data-action="toggle-channel" data-channel-id="${escapeHtml(channel.id)}" data-enable="${channel.enabled ? 'false' : 'true'}" ${!channel.eligible ? 'disabled' : ''}></button>
+        </div>
       </div>`;
     }).join('');
     enhanceImages(list);
@@ -1540,6 +1654,16 @@
     if (sourceSelect && sourceSelect.value !== status.app.source) sourceSelect.value = status.app.source;
     const providerRow = document.getElementById('provider-url-row');
     if (providerRow) providerRow.hidden = status.app.source !== 'zattoo';
+    const sourceList = document.getElementById('source-status-list');
+    if (sourceList && Array.isArray(status.sources)) {
+      const labels = { zattoo: 'Zattoo', magenta: 'MagentaTV', demo: 'Demo' };
+      sourceList.innerHTML = status.sources.map((entry) => {
+        const cacheParts = [];
+        if (entry.channelsCachedAt) cacheParts.push(`Sender-Cache ${escapeHtml(timeAgo(entry.channelsCachedAt))}`);
+        if (entry.epgCachedAt) cacheParts.push(`EPG-Cache ${escapeHtml(timeAgo(entry.epgCachedAt))}`);
+        return `<div class="source-status-row"><strong>${escapeHtml(labels[entry.kind] || entry.kind)}</strong>${entry.selected ? '<span class="badge">Aktiv</span>' : ''}<span>${entry.configured ? 'angemeldet' : 'nicht angemeldet'}</span>${cacheParts.length ? `· ${cacheParts.join(' · ')}` : '· kein Cache'}</div>`;
+      }).join('');
+    }
     const devicePanel = document.getElementById('magenta-device-login');
     if (demo) {
       if (demoNote) demoNote.hidden = false;
@@ -1818,6 +1942,11 @@
   async function switchSourceAction(nextSource) {
     if (!state.status || nextSource === state.status.app.source) return;
     const select = document.getElementById('setting-source');
+    const activeStreams = state.status.tuners?.active || 0;
+    if (activeStreams > 0 && !window.confirm(`${activeStreams} laufende(r) Stream(s) werden beim Quellenwechsel beendet. Fortfahren?`)) {
+      if (select) select.value = state.status.app.source;
+      return;
+    }
     if (select) select.disabled = true;
     try {
       await api('/api/source', { method: 'POST', body: { source: nextSource } });
@@ -1828,6 +1957,55 @@
       if (select) select.value = state.status.app.source;
     } finally {
       if (select) select.disabled = false;
+    }
+  }
+
+  async function setChannelQualityAction(channelId, qualityPreference) {
+    if (!channelId) return;
+    try {
+      const result = await api(`/api/channels/${encodeURIComponent(channelId)}`, { method: 'PATCH', body: { qualityPreference } });
+      if (state.status && result.stats) state.status.channels = result.stats;
+      toast(qualityPreference ? 'Qualität für Sender gespeichert.' : 'Globale Qualität wieder aktiv.', 'success');
+      await refreshData();
+      await loadChannels(false);
+    } catch (error) {
+      toast(error.message, 'error');
+      renderChannelList();
+    }
+  }
+
+  async function channelStreamTest(channelId) {
+    if (!channelId) return;
+    state.streamTests[channelId] = { ok: true, pending: true, elapsedMs: 0, bytes: 0, streamType: 'läuft …' };
+    renderChannelList();
+    try {
+      const result = await api(`/api/channels/${encodeURIComponent(channelId)}/test`, { method: 'POST', body: {} });
+      state.streamTests[channelId] = result;
+      toast(result.ok ? `Streamtest ok (${result.streamType}).` : `Streamtest fehlgeschlagen: ${result.error}`, result.ok ? 'success' : 'error');
+    } catch (error) {
+      state.streamTests[channelId] = { ok: false, error: error.message, elapsedMs: 0, bytes: 0 };
+      toast(error.message, 'error');
+    }
+    renderChannelList();
+  }
+
+  async function importBackupFile(file) {
+    try {
+      const text = await file.text();
+      let parsed;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        throw new Error('Die Datei ist kein gültiges JSON.');
+      }
+      const backup = parsed && parsed.config ? parsed : { config: parsed };
+      const result = await api('/api/backup/restore', { method: 'POST', body: backup });
+      if (state.status && result.settings) state.status.settings = result.settings;
+      toast('Sicherung importiert. Einstellungen wurden übernommen.', 'success');
+      await refreshData();
+      await loadChannels(false);
+    } catch (error) {
+      toast(error.message, 'error');
     }
   }
 
@@ -2238,6 +2416,15 @@
         break;
       case 'tuner-stop':
         void stopTuner(Number(actionEl.dataset.tunerId));
+        break;
+      case 'channel-stream-test':
+        void channelStreamTest(actionEl.dataset.channelId);
+        break;
+      case 'backup-export':
+        void downloadFromApi('/api/backup', 'tvproxy-backup.json');
+        break;
+      case 'logs-download':
+        void downloadFromApi('/api/logs/download', 'tvproxy.log');
         break;
       default:
         break;

@@ -1,6 +1,9 @@
+import { appendFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import path from 'node:path';
 import type { LogEntry, LogLevel } from '../domain/types.js';
 
 const LEVEL_ORDER: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40 };
+const MAX_LOG_FILE_BYTES = 2 * 1024 * 1024;
 
 /** Entfernt URLs, Cookies und typische Token aus beliebigem Text, bevor er gespeichert/geloggt wird. */
 export function redactSensitive(input: string): string {
@@ -13,6 +16,8 @@ export function redactSensitive(input: string): string {
 export class Logger {
   private readonly entries: LogEntry[] = [];
   private readonly threshold: number;
+  private filePath: string | null = null;
+  private fileSize = 0;
 
   constructor(
     private readonly capacity = 250,
@@ -26,21 +31,60 @@ export class Logger {
   warn(scope: string, message: string): void { this.write('warn', scope, message); }
   error(scope: string, message: string): void { this.write('error', scope, message); }
 
+  /** Aktiviert eine rotierende Logdatei (max. 2 MB, eine `.1`-Sicherung). */
+  attachFile(filePath: string): void {
+    if (this.filePath) return;
+    try {
+      mkdirSync(path.dirname(filePath), { recursive: true });
+      this.fileSize = existsSync(filePath) ? statSync(filePath).size : 0;
+    } catch {
+      this.fileSize = 0;
+    }
+    this.filePath = filePath;
+  }
+
+  get logFilePath(): string | null {
+    return this.filePath;
+  }
+
   private write(level: LogLevel, scope: string, message: string): void {
     // Der Level-Filter gilt auch für den Ringpuffer: `debug` landet bei
     // `TVPROXY_LOG_LEVEL=info` weder in der Konsole noch in `/api/logs`.
     if (LEVEL_ORDER[level] < this.threshold) return;
     const clean = redactSensitive(message);
-    const line = `${new Date().toISOString()} ${level.toUpperCase().padEnd(5)} [${scope}] ${clean}`;
+    const time = new Date().toISOString();
+    const line = `${time} ${level.toUpperCase().padEnd(5)} [${scope}] ${clean}`;
     if (level === 'error') console.error(line);
     else if (level === 'warn') console.warn(line);
     else console.log(line);
-    this.entries.push({ time: new Date().toISOString(), level, scope, message: clean });
+    this.entries.push({ time, level, scope, message: clean });
     if (this.entries.length > this.capacity) this.entries.splice(0, this.entries.length - this.capacity);
+    this.appendToFile(`${line}\n`);
+  }
+
+  private appendToFile(line: string): void {
+    if (!this.filePath) return;
+    try {
+      if (this.fileSize + Buffer.byteLength(line, 'utf8') > MAX_LOG_FILE_BYTES) {
+        const backup = `${this.filePath}.1`;
+        rmSync(backup, { force: true });
+        renameSync(this.filePath, backup);
+        this.fileSize = 0;
+      }
+      appendFileSync(this.filePath, line, 'utf8');
+      this.fileSize += Buffer.byteLength(line, 'utf8');
+    } catch {
+      // Datei-Logging darf die Anwendung nie zum Absturz bringen.
+    }
   }
 
   recent(limit = 100): LogEntry[] {
     return this.entries.slice(-Math.max(1, Math.min(limit, this.capacity))).reverse();
+  }
+
+  /** Gesamter sichtbarer Puffer als Text (Fallback, wenn keine Logdatei aktiv ist). */
+  text(): string {
+    return this.entries.map((entry) => `${entry.time} ${entry.level.toUpperCase().padEnd(5)} [${entry.scope}] ${entry.message}`).join('\n') + (this.entries.length > 0 ? '\n' : '');
   }
 }
 

@@ -42,6 +42,73 @@ export class StreamService {
     this.adapter = adapter;
   }
 
+  /**
+   * Kurzer Stream-Selbsttest für die Oberfläche: löst den Stream auf, startet
+   * FFmpeg, wartet auf den ersten MPEG-TS-Block und beendet den Prozess wieder.
+   * Belegt dabei für die Dauer des Tests einen Tuner.
+   */
+  async probe(channel: Channel): Promise<{ ok: boolean; streamType?: string; bytes?: number; elapsedMs: number; error?: string }> {
+    const startedAt = Date.now();
+    if (!channel.eligible || !channel.enabled) {
+      return { ok: false, error: 'Dieser Sender ist nicht aktiviert.', elapsedMs: 0 };
+    }
+    if (!channel.streamType || !channel.quality) {
+      return { ok: false, error: 'Für diesen Sender ist kein Stream-Typ verfügbar.', elapsedMs: 0 };
+    }
+    if (!this.ffmpeg.getStatus().available) {
+      return { ok: false, error: 'FFmpeg ist nicht verfügbar.', elapsedMs: 0 };
+    }
+    const lease = this.tuners.acquire({
+      channelId: channel.id,
+      channelName: channel.name,
+      channelNumber: channel.number,
+      quality: channel.quality,
+      streamType: channel.streamType,
+      client: 'Selbsttest',
+    });
+    if (!lease) return { ok: false, error: 'Alle Tuner sind belegt.', elapsedMs: 0 };
+
+    const controller = new AbortController();
+    let process: FfmpegProcess | null = null;
+    let finalized = false;
+    const finalize = (): void => {
+      if (finalized) return;
+      finalized = true;
+      lease.release();
+    };
+    const terminate = (): void => {
+      if (!process) return;
+      process.kill();
+      process.child.stdout?.destroy();
+      process.child.stderr?.destroy();
+    };
+    lease.setStop(() => {
+      if (!controller.signal.aborted) controller.abort();
+      terminate();
+      finalize();
+    });
+
+    try {
+      lease.setStage('resolving');
+      const resolved = await this.adapter.resolveLiveStream(
+        { channelId: channel.id, quality: channel.quality, streamType: channel.streamType },
+        controller.signal,
+      );
+      lease.setStreamType(resolved.streamType);
+      lease.setStage('starting');
+      process = this.ffmpeg.start(resolved);
+      const timeoutMs = Math.min(this.configStore.get().streamStartTimeoutSec * 1000, 12_000);
+      const chunk = await process.waitForFirstOutput(timeoutMs, controller.signal);
+      return { ok: true, streamType: resolved.streamType, bytes: chunk.length, elapsedMs: Date.now() - startedAt };
+    } catch (error) {
+      const message = error instanceof AppError ? error.message : 'Streamtest fehlgeschlagen.';
+      return { ok: false, error: `${message}${process ? ` (${process.failureSummary()})` : ''}`, elapsedMs: Date.now() - startedAt };
+    } finally {
+      terminate();
+      finalize();
+    }
+  }
+
   async handle(req: Request, res: Response, channel: Channel): Promise<void> {
     const client = clientAddress(req);
 
@@ -188,6 +255,8 @@ export class StreamService {
           this.logger.warn('stream', `Tuner ${lease.tuner + 1}: ${channel.name} unerwartet beendet (${elapsed}s, ${megabytes} MB, Exit ${info.code ?? 'unbekannt'}): ${spawned.failureSummary()}`);
           break;
         }
+        lease.setLastError(spawned.failureSummary());
+        lease.addRestart(info.code === null ? 'FFmpeg ohne Exit-Code beendet' : `Exit ${info.code}`);
         this.logger.warn('stream', `Tuner ${lease.tuner + 1}: ${channel.name} unerwartet beendet (${elapsed}s, ${megabytes} MB) – starte neu.`);
         await waitDelay(1000 * attempts);
       }

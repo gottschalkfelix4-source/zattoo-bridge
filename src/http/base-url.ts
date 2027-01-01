@@ -2,7 +2,7 @@ import { networkInterfaces } from 'node:os';
 import type { Request } from 'express';
 import type { AppConfig } from '../config.js';
 
-function firstLanIPv4(): string | null {
+export function firstLanIPv4(): string | null {
   const interfaces = networkInterfaces();
   const candidates: string[] = [];
   for (const entries of Object.values(interfaces)) {
@@ -29,6 +29,17 @@ function isLoopbackHost(hostname: string): boolean {
  * Bei lokalem Zugriff wird die LAN-IPv4 eingesetzt, damit die angezeigten URLs
  * direkt vom Medienserver verwendet werden können.
  */
+/** Optionaler Host-Allowlist-Check aus `TVPROXY_ALLOWED_HOSTS` (kommagetrennt, Host oder Host:Port). */
+function isHostAllowed(hostHeader: string): boolean {
+  const configured = process.env.TVPROXY_ALLOWED_HOSTS?.trim();
+  if (!configured) return true;
+  const entries = configured.split(',').map((entry) => entry.trim().toLowerCase()).filter(Boolean);
+  if (entries.length === 0) return true;
+  const lowerHost = hostHeader.toLowerCase();
+  const hostname = lowerHost.replace(/:\d+$/, '');
+  return entries.some((entry) => entry === lowerHost || entry === hostname);
+}
+
 export function getBaseUrl(req: Request, config: Readonly<AppConfig>): string {
   if (config.publicUrl) return config.publicUrl.replace(/\/+$/, '');
 
@@ -37,7 +48,10 @@ export function getBaseUrl(req: Request, config: Readonly<AppConfig>): string {
   const fallbackPort = req.socket.localPort ?? 8300;
   let url: URL;
   try {
-    url = new URL(`${protocol}://${hostHeader || `localhost:${fallbackPort}`}`);
+    // Bei gesetzter Allowlist werden fremde Host-Header (z. B. Injection via
+    // Reverse Proxy) nicht in Lineup-/EPG-URLs übernommen.
+    const effectiveHost = hostHeader && isHostAllowed(hostHeader) ? hostHeader : `localhost:${fallbackPort}`;
+    url = new URL(`${protocol}://${effectiveHost}`);
   } catch {
     url = new URL(`${protocol}://localhost:${fallbackPort}`);
   }

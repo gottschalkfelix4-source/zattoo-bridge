@@ -187,6 +187,7 @@ export interface EpgSummaryProgram {
   title: string;
   subtitle: string | null;
   description: string | null;
+  imageUrl: string | null;
   start: number;
   stop: number;
 }

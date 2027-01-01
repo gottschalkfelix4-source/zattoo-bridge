@@ -40,6 +40,7 @@ export class Runtime {
   private lastObservedState: string | null = null;
   private nextConnectRetryAt = 0;
   private connectBackoffMs = 60_000;
+  private lastFfmpegCheckAt = 0;
 
   constructor(private readonly deps: RuntimeDependencies) {}
 
@@ -53,6 +54,7 @@ export class Runtime {
       epg.initialize(),
       ffmpeg.check(),
     ]);
+    this.lastFfmpegCheckAt = Date.now();
     if (adapter.getStatus().state === 'error') {
       this.nextConnectRetryAt = Date.now() + this.connectBackoffMs;
     }
@@ -112,6 +114,14 @@ export class Runtime {
       const status = adapter.getStatus();
       const now = Date.now();
       const config = configStore.get();
+
+      // FFmpeg regelmäßig prüfen: verfügbar alle 5 Minuten, sonst jede Minute,
+      // damit ein nachinstalliertes FFmpeg ohne Neustart erkannt wird.
+      const ffmpegDueMs = this.deps.ffmpeg.getStatus().available ? 5 * 60_000 : 60_000;
+      if (now - this.lastFfmpegCheckAt >= ffmpegDueMs) {
+        this.lastFfmpegCheckAt = now;
+        void this.deps.ffmpeg.check().catch(() => undefined);
+      }
 
       const providerName = adapter.kind === 'magenta' ? 'MagentaTV' : adapter.kind === 'demo' ? 'Demo' : 'Zattoo';
       if (status.state !== 'connected') {

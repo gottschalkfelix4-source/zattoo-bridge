@@ -1,6 +1,7 @@
 import type { Express, NextFunction, Request, Response } from 'express';
+import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
-import { SettingsUpdateSchema, type ConfigStore } from '../config.js';
+import { AppConfigSchema, CURRENT_CONFIG_VERSION, SettingsUpdateSchema, type AppConfig, type ConfigStore } from '../config.js';
 import type { SourceKind } from '../domain/types.js';
 import { AppError } from '../errors.js';
 import type { Runtime, SourceContext } from '../runtime.js';
@@ -8,15 +9,25 @@ import type { ChannelsService } from '../services/channels-service.js';
 import type { EpgService } from '../services/epg-service.js';
 import type { MagentaAdapter } from '../sources/magenta-adapter.js';
 import type { FfmpegRunner } from '../streaming/ffmpeg.js';
+import type { StreamService } from '../streaming/stream-service.js';
 import type { TunerManager } from '../streaming/tuners.js';
 import type { Logger } from '../util/logger.js';
 import { APP_NAME, APP_VERSION } from '../version.js';
 import { getBaseUrl, joinUrl } from './base-url.js';
+import { RateLimiter } from './rate-limit.js';
 
 /** Quellen-Kontext mit Laufzeit-Wechsel: Alle Getter liefern die aktuelle Quelle. */
 export interface ApiSourceContext extends SourceContext {
   readonly magentaAdapter: MagentaAdapter | null;
   switchSource(kind: SourceKind): Promise<void>;
+}
+
+export interface SourceInfo {
+  kind: SourceKind;
+  selected: boolean;
+  configured: boolean;
+  channelsCachedAt: string | null;
+  epgCachedAt: string | null;
 }
 
 export interface ApiRouteDeps {
@@ -26,12 +37,18 @@ export interface ApiRouteDeps {
   epg: EpgService;
   tuners: TunerManager;
   ffmpeg: FfmpegRunner;
+  streams: StreamService;
   runtime: Runtime;
   logger: Logger;
+  sourceInfo: () => Promise<SourceInfo[]>;
 }
 
-const ChannelToggleSchema = z.object({ enabled: z.boolean() }).strict();
+const ChannelUpdateSchema = z.object({
+  enabled: z.boolean().optional(),
+  qualityPreference: z.enum(['hd', 'sd', 'best']).nullable().optional(),
+}).strict().refine((value) => value.enabled !== undefined || value.qualityPreference !== undefined, 'Keine Änderung angegeben');
 const BulkToggleSchema = z.object({ enabled: z.boolean() }).strict();
+const BackupRestoreSchema = z.object({ config: z.unknown() }).strict();
 const CredentialsSchema = z.object({
   email: z.string().trim().min(2).max(250),
   password: z.string().min(1).max(500),
@@ -80,6 +97,7 @@ function sanitizedSettings(config: Readonly<ReturnType<ConfigStore['get']>>): Re
     qualityPreference: config.qualityPreference,
     epgDays: config.epgDays,
     epgPastHours: config.epgPastHours,
+    channelQuality: config.channelQuality,
     channelRefreshMinutes: config.channelRefreshMinutes,
     epgRefreshMinutes: config.epgRefreshMinutes,
     timezone: config.timezone,
@@ -92,8 +110,17 @@ function sanitizedSettings(config: Readonly<ReturnType<ConfigStore['get']>>): Re
 }
 
 export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
-  const { configStore, source, channels, epg, tuners, ffmpeg, runtime, logger } = deps;
+  const { configStore, source, channels, epg, tuners, ffmpeg, streams, runtime, logger, sourceInfo } = deps;
   const startedAt = new Date().toISOString();
+  // Bremst Login-/OTP-Versuche pro Client-IP (Schutz vor Rate-Limits und Durchprobieren).
+  const sensitiveLimiter = new RateLimiter(5 * 60_000, 12);
+  const guardSensitive = (req: Request): void => {
+    const client = (req.ip || req.socket.remoteAddress || 'unbekannt').replace(/^::ffff:/, '');
+    const limit = sensitiveLimiter.consume(client);
+    if (!limit.allowed) {
+      throw new AppError('RATE_LIMITED', 'Zu viele Anmeldeversuche. Bitte in einigen Minuten erneut versuchen.', 429, true, limit.retryAfterMs);
+    }
+  };
 
   app.get('/healthz', (_req, res) => {
     // Liveness: Prozess läuft. Für Readiness siehe /readyz.
@@ -114,6 +141,71 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
       version: APP_VERSION,
     });
   });
+
+  app.get('/metrics', (_req, res) => {
+    const tunerSummary = tuners.getSummary();
+    const channelStats = channels.getStats();
+    const epgMeta = epg.getMeta();
+    const connection = source.adapter.getStatus();
+    const connected = connection.state === 'connected' ? 1 : 0;
+    const lines = [
+      '# HELP tvproxy_tuners_total Configured tuners',
+      '# TYPE tvproxy_tuners_total gauge',
+      `tvproxy_tuners_total ${tunerSummary.total}`,
+      '# HELP tvproxy_tuners_active Active tuners',
+      '# TYPE tvproxy_tuners_active gauge',
+      `tvproxy_tuners_active ${tunerSummary.active}`,
+      '# HELP tvproxy_streams_started_total Streams started since process start',
+      '# TYPE tvproxy_streams_started_total counter',
+      `tvproxy_streams_started_total ${tunerSummary.totalStreams}`,
+      '# HELP tvproxy_stream_restarts_total Automatic stream restarts',
+      '# TYPE tvproxy_stream_restarts_total counter',
+      `tvproxy_stream_restarts_total ${tunerSummary.totalRestarts}`,
+      '# HELP tvproxy_stream_bytes_total Bytes delivered to clients',
+      '# TYPE tvproxy_stream_bytes_total counter',
+      `tvproxy_stream_bytes_total ${tunerSummary.totalBytes}`,
+      '# HELP tvproxy_channels_enabled Enabled channels',
+      '# TYPE tvproxy_channels_enabled gauge',
+      `tvproxy_channels_enabled ${channelStats.enabled}`,
+      '# HELP tvproxy_epg_programs Cached EPG programmes',
+      '# TYPE tvproxy_epg_programs gauge',
+      `tvproxy_epg_programs ${epgMeta.programCount}`,
+      '# HELP tvproxy_connected Source connection state (1=connected)',
+      '# TYPE tvproxy_connected gauge',
+      `tvproxy_connected ${connected}`,
+      '# HELP tvproxy_ffmpeg_available FFmpeg available (1=yes)',
+      '# TYPE tvproxy_ffmpeg_available gauge',
+      `tvproxy_ffmpeg_available ${ffmpeg.getStatus().available ? 1 : 0}`,
+      '',
+    ];
+    res.setHeader('Cache-Control', 'no-store');
+    res.type('text/plain; version=0.0.4; charset=utf-8').send(lines.join('\n'));
+  });
+
+  async function applyConfigUpdate(before: Readonly<AppConfig>, updated: Readonly<AppConfig>): Promise<void> {
+    if (updated.source !== before.source) {
+      await source.switchSource(updated.source);
+    }
+    if (updated.ffmpegPath !== before.ffmpegPath) {
+      await ffmpeg.check();
+    }
+    if (updated.providerUrl !== before.providerUrl && source.kind === 'zattoo') {
+      const info = await source.credentials.info();
+      if (info.configured) {
+        void source.adapter.connect()
+          .then(() => runtime.refreshAfterConnect())
+          .catch((error) => logger.warn('runtime', `Verbindung nach Provider-Änderung fehlgeschlagen: ${(error as Error).message}`));
+      }
+    }
+    if (updated.epgDays !== before.epgDays || updated.epgPastHours !== before.epgPastHours) {
+      if (source.adapter.getStatus().state === 'connected' && channels.getEnabledChannels().length > 0 && !epg.getMeta().refreshing) {
+        void epg.startRefresh().catch(() => undefined);
+      }
+    }
+    if (updated.epgRefreshMinutes !== before.epgRefreshMinutes || updated.channelRefreshMinutes !== before.channelRefreshMinutes) {
+      runtime.kickSync();
+    }
+  }
 
   app.get('/api/status', wrap(async (req, res) => {
     const config = configStore.get();
@@ -136,6 +228,7 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
       tuners: { ...tunerSummary, items: tuners.list() },
       ffmpeg: ffmpeg.getStatus(),
       nowPlaying: epg.getNowPlaying(Math.floor(Date.now() / 1000), 16),
+      sources: await sourceInfo(),
       settings: sanitizedSettings(config),
       urls: {
         base,
@@ -157,9 +250,18 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
   });
 
   app.patch('/api/channels/:id', wrap(async (req, res) => {
-    const body = validate(ChannelToggleSchema, req.body);
-    const channel = await channels.setEnabled(String(req.params.id ?? ''), body.enabled);
-    res.json({ channel, stats: channels.getStats() });
+    const body = validate(ChannelUpdateSchema, req.body);
+    const id = String(req.params.id ?? '');
+    if (body.enabled !== undefined) await channels.setEnabled(id, body.enabled);
+    if (body.qualityPreference !== undefined) await channels.setChannelQuality(id, body.qualityPreference);
+    res.json({ channel: channels.getChannelById(id), stats: channels.getStats() });
+  }));
+
+  app.post('/api/channels/:id/test', wrap(async (req, res) => {
+    const channel = channels.getChannelById(String(req.params.id ?? ''));
+    if (!channel) throw new AppError('CHANNEL_NOT_FOUND', 'Sender nicht gefunden.', 404);
+    const result = await streams.probe(channel);
+    res.json(result);
   }));
 
   app.post('/api/channels/bulk', wrap(async (req, res) => {
@@ -200,6 +302,29 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
     res.json({ items: logger.recent(limit) });
   });
 
+  app.get('/api/logs/download', wrap(async (_req, res) => {
+    let content = '';
+    if (logger.logFilePath) {
+      content = await readFile(logger.logFilePath, 'utf8').catch(() => '');
+    }
+    if (!content) content = logger.text();
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="tvproxy.log"');
+    res.send(content);
+  }));
+
+  app.get('/api/backup', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Disposition', 'attachment; filename="tvproxy-backup.json"');
+    res.type('application/json; charset=utf-8').send(JSON.stringify({
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      appVersion: APP_VERSION,
+      config: configStore.get(),
+    }, null, 2));
+  });
+
   app.post('/api/source', wrap(async (req, res) => {
     const body = validate(SourceSchema, req.body);
     if (body.source === source.kind) {
@@ -222,31 +347,28 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
     const patch = validate(SettingsUpdateSchema, req.body ?? {});
     const before = configStore.get();
     const updated = await configStore.updateSettings(patch);
-
-    if (updated.source !== before.source) {
-      await source.switchSource(updated.source);
-    }
-    if (updated.ffmpegPath !== before.ffmpegPath) {
-      await ffmpeg.check();
-    }
-    if (updated.providerUrl !== before.providerUrl && source.kind === 'zattoo') {
-      const info = await source.credentials.info();
-      if (info.configured) {
-        void source.adapter.connect()
-          .then(() => runtime.refreshAfterConnect())
-          .catch((error) => logger.warn('runtime', `Verbindung nach Provider-Änderung fehlgeschlagen: ${(error as Error).message}`));
-      }
-    }
-    if (updated.epgDays !== before.epgDays || updated.epgPastHours !== before.epgPastHours) {
-      if (source.adapter.getStatus().state === 'connected' && channels.getEnabledChannels().length > 0 && !epg.getMeta().refreshing) {
-        void epg.startRefresh().catch(() => undefined);
-      }
-    }
-    if (updated.epgRefreshMinutes !== before.epgRefreshMinutes || updated.channelRefreshMinutes !== before.channelRefreshMinutes) {
-      runtime.kickSync();
-    }
+    await applyConfigUpdate(before, updated);
 
     res.json({
+      settings: sanitizedSettings(updated),
+      channels: channels.getStats(),
+      tuners: tuners.getSummary(),
+      ffmpeg: ffmpeg.getStatus(),
+    });
+  }));
+
+  app.post('/api/backup/restore', wrap(async (req, res) => {
+    const body = validate(BackupRestoreSchema, req.body ?? {});
+    const parsed = AppConfigSchema.safeParse({ ...(body.config as Record<string, unknown>), version: CURRENT_CONFIG_VERSION });
+    if (!parsed.success) {
+      const details = parsed.error.issues.map((issue) => `${issue.path.join('.') || 'config'}: ${issue.message}`).join('; ');
+      throw new AppError('VALIDATION_ERROR', `Ungültige Sicherung: ${details}`, 400);
+    }
+    const before = configStore.get();
+    const updated = await configStore.update(parsed.data);
+    await applyConfigUpdate(before, updated);
+    res.json({
+      ok: true,
       settings: sanitizedSettings(updated),
       channels: channels.getStats(),
       tuners: tuners.getSummary(),
@@ -258,6 +380,7 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
     if (source.kind === 'demo') {
       throw new AppError('DEMO_MODE', 'Im Demo-Modus werden keine Zugangsdaten benötigt.', 400);
     }
+    guardSensitive(req);
     const body = validate(CredentialsSchema, req.body);
     try {
       await source.credentials.save(body);
@@ -280,6 +403,7 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
     if (source.kind === 'demo') {
       throw new AppError('DEMO_MODE', 'Im Demo-Modus wird kein Bestätigungscode benötigt.', 400);
     }
+    guardSensitive(req);
     const info = await source.credentials.info();
     if (!info.configured) {
       throw new AppError('NO_CREDENTIALS', 'Es sind keine Zugangsdaten gespeichert.', 400);
@@ -302,7 +426,8 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
     return source.magentaAdapter;
   }
 
-  app.post('/api/connection/device/start', wrap(async (_req, res) => {
+  app.post('/api/connection/device/start', wrap(async (req, res) => {
+    guardSensitive(req);
     const info = await requireMagentaAdapter().startDeviceLogin();
     res.json({ ok: true, deviceLogin: info, connection: source.adapter.getStatus() });
   }));
@@ -323,6 +448,7 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
       res.json({ ok: true, connection: source.adapter.getStatus() });
       return;
     }
+    guardSensitive(req);
     const info = await source.credentials.info();
     if (!info.configured) {
       throw new AppError('NO_CREDENTIALS', `Es sind keine ${providerLabel(source.kind)}-Zugangsdaten gespeichert.`, 400);
@@ -391,6 +517,7 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
     for (const channel of channels.getEnabledChannels().sort((a, b) => (a.number ?? 0) - (b.number ?? 0))) {
       const attrs = [
         `tvg-id="${m3uAttr(channel.id)}"`,
+        `tvg-name="${m3uAttr(channel.name)}"`,
         channel.number !== null ? `tvg-chno="${channel.number}"` : null,
         channel.logoUrl ? `tvg-logo="${m3uAttr(channel.logoUrl)}"` : null,
         `group-title="${m3uAttr(channel.group)}"`,

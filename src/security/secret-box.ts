@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync } from 'node:crypto';
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Credentials } from '../domain/types.js';
@@ -12,22 +12,33 @@ const AAD = Buffer.from('zattoo-hdhomerun-bridge/credentials/v1', 'utf8');
  * oder wird über TVPROXY_MASTER_KEY bereitgestellt.
  */
 export class SecretBox {
-  private readonly key: Buffer;
+  /** Primärschlüssel zuerst; weitere Schlüssel dienen nur der Entschlüsselung alter Daten. */
+  private readonly keys: Buffer[];
 
-  private constructor(key: Buffer) {
-    this.key = key;
+  private constructor(keys: Buffer[]) {
+    this.keys = keys;
   }
 
   static async open(dataDir: string, envKey = process.env.TVPROXY_MASTER_KEY): Promise<SecretBox> {
     await mkdir(dataDir, { recursive: true });
     if (envKey && envKey.trim().length > 0) {
       const value = envKey.trim();
-      let key: Buffer;
-      if (/^[0-9a-fA-F]{64}$/.test(value)) key = Buffer.from(value, 'hex');
-      else if (/^[A-Za-z0-9+/]{43}=$/.test(value)) key = Buffer.from(value, 'base64');
-      else key = createHash('sha256').update(value, 'utf8').digest();
-      if (key.length !== 32) throw new Error('TVPROXY_MASTER_KEY muss 32 Byte ergeben.');
-      return new SecretBox(key);
+      if (/^[0-9a-fA-F]{64}$/.test(value)) {
+        const key = Buffer.from(value, 'hex');
+        if (key.length !== 32) throw new Error('TVPROXY_MASTER_KEY muss 32 Byte ergeben.');
+        return new SecretBox([key]);
+      }
+      if (/^[A-Za-z0-9+/]{43}=$/.test(value)) {
+        const key = Buffer.from(value, 'base64');
+        if (key.length !== 32) throw new Error('TVPROXY_MASTER_KEY muss 32 Byte ergeben.');
+        return new SecretBox([key]);
+      }
+      // Passphrase: scrypt mit festem App-Salt. Der frühere ungesalzene
+      // SHA-256-Schlüssel bleibt als Fallback erhalten, damit bestehende
+      // credentials.enc-Dateien weiter entschlüsselbar sind.
+      const derived = scryptSync(value, 'zattoo-hdhomerun-bridge/master-key/v2', 32);
+      const legacy = createHash('sha256').update(value, 'utf8').digest();
+      return new SecretBox([derived, legacy]);
     }
 
     const keyPath = path.join(dataDir, 'master.key');
@@ -37,7 +48,7 @@ export class SecretBox {
       if (decoded.length !== 32) throw new Error('master.key ist beschädigt.');
       // Bei Umgebungs-Schlüssel keine Datei anfassen; ansonsten Dateirechte absichern.
       await chmod(keyPath, 0o600).catch(() => undefined);
-      return new SecretBox(decoded);
+      return new SecretBox([decoded]);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
@@ -45,12 +56,12 @@ export class SecretBox {
     const key = randomBytes(32);
     await writeFile(keyPath, `${key.toString('base64')}\n`, { mode: 0o600 });
     await chmod(keyPath, 0o600).catch(() => undefined);
-    return new SecretBox(key);
+    return new SecretBox([key]);
   }
 
   encrypt(value: unknown): string {
     const iv = randomBytes(12);
-    const cipher = createCipheriv('aes-256-gcm', this.key, iv);
+    const cipher = createCipheriv('aes-256-gcm', this.keys[0]!, iv);
     cipher.setAAD(AAD);
     const ciphertext = Buffer.concat([cipher.update(JSON.stringify(value), 'utf8'), cipher.final()]);
     const tag = cipher.getAuthTag();
@@ -62,15 +73,18 @@ export class SecretBox {
     if (parts.length !== 4 || parts[0] !== 'v1') throw new Error('Unbekanntes Verschlüsselungsformat.');
     const [, ivText, tagText, cipherText] = parts;
     if (!ivText || !tagText || !cipherText) throw new Error('Unvollständige verschlüsselte Daten.');
-    const decipher = createDecipheriv('aes-256-gcm', this.key, Buffer.from(ivText, 'base64url'));
-    decipher.setAAD(AAD);
-    decipher.setAuthTag(Buffer.from(tagText, 'base64url'));
-    try {
-      const plain = Buffer.concat([decipher.update(Buffer.from(cipherText, 'base64url')), decipher.final()]);
-      return JSON.parse(plain.toString('utf8')) as T;
-    } catch {
-      throw new Error('Entschlüsselung fehlgeschlagen. master.key oder TVPROXY_MASTER_KEY prüfen.');
+    for (const key of this.keys) {
+      try {
+        const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivText, 'base64url'));
+        decipher.setAAD(AAD);
+        decipher.setAuthTag(Buffer.from(tagText, 'base64url'));
+        const plain = Buffer.concat([decipher.update(Buffer.from(cipherText, 'base64url')), decipher.final()]);
+        return JSON.parse(plain.toString('utf8')) as T;
+      } catch {
+        // Nächsten Schlüssel (z. B. Legacy-SHA-256 bei Passphrase) versuchen.
+      }
     }
+    throw new Error('Entschlüsselung fehlgeschlagen. master.key oder TVPROXY_MASTER_KEY prüfen.');
   }
 }
 

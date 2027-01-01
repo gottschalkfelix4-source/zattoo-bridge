@@ -14,6 +14,9 @@ export interface TunerInfo {
   bytes: number;
   bitrateKbps: number;
   elapsedSeconds: number;
+  /** Anzahl automatischer Neustarts dieses Streams. */
+  restarts: number;
+  lastError: string | null;
 }
 
 export interface TunerSummary {
@@ -21,6 +24,12 @@ export interface TunerSummary {
   active: number;
   available: number;
   overcommitted: boolean;
+  /** Gesamtzahl gestarteter Streams seit Prozessstart. */
+  totalStreams: number;
+  /** Gesamtzahl automatischer Stream-Neustarts seit Prozessstart. */
+  totalRestarts: number;
+  /** Gesamtzahl übertragener Bytes seit Prozessstart. */
+  totalBytes: number;
 }
 
 export interface TunerRequest {
@@ -39,6 +48,8 @@ export interface TunerLease {
   setStage(stage: TunerStage): void;
   setStreamType(streamType: string | null): void;
   addBytes(count: number): void;
+  addRestart(error?: string): void;
+  setLastError(message: string | null): void;
   setStop(callback: () => void): void;
   release(): void;
 }
@@ -56,6 +67,8 @@ export class TunerManager {
   private nextId = 1;
   private readonly active = new Map<number, MutableTunerRecord>();
   private totalBytes = 0;
+  private totalStreams = 0;
+  private totalRestarts = 0;
 
   constructor(tunerCount: number) {
     this.tunerCount = Math.max(1, Math.min(16, Math.trunc(tunerCount)));
@@ -81,6 +94,7 @@ export class TunerManager {
     if (tunerIndex < 0) return null;
 
     const id = this.nextId++;
+    this.totalStreams += 1;
     const record: MutableTunerRecord = {
       info: {
         id,
@@ -96,6 +110,8 @@ export class TunerManager {
         bytes: 0,
         bitrateKbps: 0,
         elapsedSeconds: 0,
+        restarts: 0,
+        lastError: null,
       },
       stop: null,
       lease: null as unknown as TunerLease,
@@ -116,6 +132,15 @@ export class TunerManager {
         if (record.released || !Number.isFinite(count) || count <= 0) return;
         record.info.bytes += count;
         this.totalBytes += count;
+      },
+      addRestart: (error) => {
+        if (record.released) return;
+        record.info.restarts += 1;
+        this.totalRestarts += 1;
+        if (error !== undefined) record.info.lastError = error;
+      },
+      setLastError: (message) => {
+        if (!record.released) record.info.lastError = message;
       },
       setStop: (callback) => {
         if (!record.released) record.stop = callback;
@@ -170,6 +195,9 @@ export class TunerManager {
       active,
       available,
       overcommitted: active > this.tunerCount,
+      totalStreams: this.totalStreams,
+      totalRestarts: this.totalRestarts,
+      totalBytes: this.totalBytes,
     };
   }
 }

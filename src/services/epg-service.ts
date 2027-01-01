@@ -170,6 +170,7 @@ export class EpgService extends EventEmitter {
         title: current.title,
         subtitle: current.subtitle,
         description: current.description,
+        imageUrl: current.imageUrl,
         start: current.start,
         stop: current.stop,
       });

@@ -67,6 +67,18 @@ try {
   await page.selectOption('#channel-group', 'all');
   await page.waitForFunction(() => document.querySelectorAll('.channel-row').length === 10);
 
+  // Qualität pro Sender überschreiben und zurücksetzen
+  await page.selectOption('[data-channel-quality="demo-rtl"]', 'sd');
+  await waitFor(async () => (await api('/api/status')).settings.channelQuality?.['demo-rtl'] === 'sd', 'Qualität pro Sender gesetzt');
+  await page.waitForFunction(() => document.querySelector('[data-channel-quality="demo-rtl"]')?.value === 'sd');
+  await page.selectOption('[data-channel-quality="demo-rtl"]', '');
+  await waitFor(async () => Object.keys((await api('/api/status')).settings.channelQuality || {}).length === 0, 'Qualität pro Sender zurückgesetzt');
+
+  // Stream-Selbsttest eines Senders
+  await page.click('[data-action="channel-stream-test"][data-channel-id="demo-ard"]');
+  await page.waitForSelector('.channel-row[data-channel-row="demo-ard"] .stream-test-result.is-ok', { timeout: 15000 });
+  await waitFor(async () => (await api('/api/status')).tuners.active === 0, 'Streamtest beendet');
+
   // Alle Sender deaktivieren und wieder aktivieren
   await page.click('[data-action="channels-all-off"]');
   await waitFor(async () => (await api('/api/status')).channels.enabled === 0, 'alle Sender deaktiviert');
@@ -101,15 +113,15 @@ try {
   await waitFor(async () => (await api('/api/status')).settings.tunerCount === 2, 'Tuner wieder auf 2');
 
   // Gerätename ändern und zurücksetzen
-  await page.waitForFunction(() => document.querySelector('#hdhr-name-input')?.value === 'Zattoo HDHomeRun');
+  await page.waitForFunction(() => document.querySelector('#hdhr-name-input')?.value === 'HDHomeRun Bridge');
   await page.fill('#hdhr-name-input', 'Wohnzimmer Tuner');
   await page.click('#hdhr-name-save');
   await waitFor(async () => (await api('/api/status')).settings.friendlyName === 'Wohnzimmer Tuner', 'Gerätename gespeichert');
   assert.equal((await api('/discover.json')).FriendlyName, 'Wohnzimmer Tuner');
   await page.waitForFunction(() => document.querySelector('#hdhr-name-input')?.value === 'Wohnzimmer Tuner' && !document.querySelector('#hdhr-name-save')?.disabled);
-  await page.fill('#hdhr-name-input', 'Zattoo HDHomeRun');
+  await page.fill('#hdhr-name-input', 'HDHomeRun Bridge');
   await page.click('#hdhr-name-save');
-  await waitFor(async () => (await api('/api/status')).settings.friendlyName === 'Zattoo HDHomeRun', 'Gerätename zurückgesetzt');
+  await waitFor(async () => (await api('/api/status')).settings.friendlyName === 'HDHomeRun Bridge', 'Gerätename zurückgesetzt');
 
   // Qualitätspräferenz in den Einstellungen speichern und zurücksetzen
   await page.goto(`${base}/#/settings`, { waitUntil: 'domcontentloaded' });
@@ -122,6 +134,11 @@ try {
   await page.check('input[name="qualityPreference"][value="hd"]');
   await page.click('#settings-save-btn');
   await waitFor(async () => (await api('/api/status')).settings.qualityPreference === 'hd', 'Qualität HD wiederhergestellt');
+
+  // Quellen-Statusanzeige in den Einstellungen
+  await page.waitForSelector('#source-status-list .source-status-row');
+  assert.match(await page.locator('#source-status-list').innerText(), /Zattoo/);
+  assert.match(await page.locator('#source-status-list').innerText(), /MagentaTV/);
 
   // Quelle ohne Neustart wechseln (Zattoo ohne Zugangsdaten, keine Anmeldung) und zurück
   await page.selectOption('#setting-source', 'zattoo');

@@ -135,7 +135,7 @@ describe('Demo-Betrieb: HDHomeRun, XMLTV und Tuner', () => {
 
   it('emuliert discover.json, lineup.json, lineup.xml, lineup_status.json und device.xml', async () => {
     const discover = await getJson<Record<string, unknown>>('/discover.json');
-    expect(discover).toMatchObject({ FriendlyName: 'Zattoo HDHomeRun', Manufacturer: 'Silicondust', ModelNumber: 'HDTC-2US', TunerCount: 2 });
+    expect(discover).toMatchObject({ FriendlyName: 'HDHomeRun Bridge', Manufacturer: 'Silicondust', ModelNumber: 'HDTC-2US', TunerCount: 2 });
     expect(String(discover.DeviceID)).toMatch(/^[0-9A-F]{8}$/);
     expect(String(discover.DeviceAuth)).toMatch(/^[0-9A-F]{32}$/);
     expect(String(discover.BaseURL)).toMatch(new RegExp(`^https?://.+:${port}/$`));
@@ -161,7 +161,7 @@ describe('Demo-Betrieb: HDHomeRun, XMLTV und Tuner', () => {
 
     const deviceXml = await (await fetch(`${base}/device.xml`)).text();
     expect(XMLValidator.validate(deviceXml)).toBe(true);
-    expect(deviceXml).toContain('<friendlyName>Zattoo HDHomeRun</friendlyName>');
+    expect(deviceXml).toContain('<friendlyName>HDHomeRun Bridge</friendlyName>');
     expect(deviceXml.toLowerCase()).toContain(`uuid:${String(discover.DeviceID).toLowerCase()}`);
 
     const tunerStatus = await getJson<Record<string, unknown>>('/tuner0/status');
@@ -198,7 +198,7 @@ describe('Demo-Betrieb: HDHomeRun, XMLTV und Tuner', () => {
     const m3u = await (await fetch(`${base}/playlist.m3u`)).text();
     expect(m3u.startsWith('#EXTM3U\n')).toBe(true);
     expect((m3u.match(/#EXTINF/g) ?? []).length).toBe(9);
-    expect(m3u).toContain('tvg-id="demo-ard" tvg-chno="1"');
+    expect(m3u).toContain('tvg-id="demo-ard" tvg-name="Das Erste HD" tvg-chno="1"');
     expect(m3u).toMatch(/\/auto\/v1\n/);
     expect(m3u).toContain('tvg-id="demo-pro7"');
     expect(m3u).not.toContain('demo-sport');

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { ConfigStore } from '../src/config.js';
+import { CURRENT_CONFIG_VERSION, ConfigStore } from '../src/config.js';
 
 const tempDirs: string[] = [];
 
@@ -53,5 +53,31 @@ describe('ConfigStore: Quelle', () => {
     expect(store.get()).toMatchObject({ tunerCount: 5, friendlyName: 'Parallel-Test', epgDays: 3, timezone: 'Europe/Vienna' });
     const reloaded = await ConfigStore.load(dir);
     expect(reloaded.get()).toMatchObject({ tunerCount: 5, friendlyName: 'Parallel-Test', epgDays: 3 });
+  });
+
+  it('migriert eine alte config.json ohne version und channelQuality', async () => {
+    const dir = await tempDir();
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile(path.join(dir, 'config.json'), JSON.stringify({ source: 'zattoo', tunerCount: 3, friendlyName: 'Alt' }));
+    const store = await ConfigStore.load(dir);
+    expect(store.get()).toMatchObject({ version: CURRENT_CONFIG_VERSION, tunerCount: 3, friendlyName: 'Alt', channelQuality: {} });
+    const raw = JSON.parse(await readFile(path.join(dir, 'config.json'), 'utf8')) as { version: number; channelQuality: Record<string, string> };
+    expect(raw.version).toBe(CURRENT_CONFIG_VERSION);
+    expect(raw.channelQuality).toEqual({});
+  });
+
+  it('speichert und entfernt Qualitäts-Overrides pro Sender', async () => {
+    const dir = await tempDir();
+    const store = await ConfigStore.load(dir);
+    await store.setChannelQuality('ard', 'sd');
+    expect(store.get().channelQuality).toEqual({ ard: 'sd' });
+    await store.setChannelQuality('ard', null);
+    expect(store.get().channelQuality).toEqual({});
+  });
+
+  it('nutzt einen neutralen Standard-Gerätenamen', async () => {
+    const dir = await tempDir();
+    const store = await ConfigStore.load(dir);
+    expect(store.get().friendlyName).toBe('HDHomeRun Bridge');
   });
 });

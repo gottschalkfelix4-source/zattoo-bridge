@@ -16,7 +16,11 @@ const timezoneSchema = z.string().min(1).max(80).refine((value) => {
 
 const httpUrlSchema = z.string().trim().url().refine((value) => /^https?:\/\//i.test(value), 'Nur http(s)-URLs sind erlaubt');
 
+/** Aktuelle Version des `config.json`-Formats. Version 1 war unversioniert. */
+export const CURRENT_CONFIG_VERSION = 2;
+
 export const AppConfigSchema = z.object({
+  version: z.number().int().min(1).max(CURRENT_CONFIG_VERSION),
   /** Aktive Quelle. Wird in der Oberfläche gewählt; `TVPROXY_SOURCE` gilt nur als Startwert beim allerersten Start. */
   source: z.enum(['zattoo', 'magenta', 'demo']),
   tunerCount: z.number().int().min(1).max(16),
@@ -30,6 +34,8 @@ export const AppConfigSchema = z.object({
   epgRefreshMinutes: z.number().int().min(10).max(1440),
   timezone: timezoneSchema,
   disabledChannels: z.array(z.string().min(1).max(120)).max(2000),
+  /** Optionale Qualitäts-Auswahl pro Sender (überschreibt qualityPreference). */
+  channelQuality: z.record(z.string().min(1).max(120), z.enum(['hd', 'sd', 'best'])),
   publicUrl: z.union([z.literal(''), httpUrlSchema]),
   ffmpegPath: z.string().trim().min(1).max(500),
   providerUrl: httpUrlSchema,
@@ -69,9 +75,10 @@ function randomHex(bytes: number): string {
 
 function createDefaultConfig(initialSource: SourceKind = 'zattoo'): AppConfig {
   return {
+    version: CURRENT_CONFIG_VERSION,
     source: initialSource,
     tunerCount: 2,
-    friendlyName: 'Zattoo HDHomeRun',
+    friendlyName: 'HDHomeRun Bridge',
     deviceId: randomHex(4),
     deviceAuth: randomHex(16),
     qualityPreference: 'hd',
@@ -81,6 +88,7 @@ function createDefaultConfig(initialSource: SourceKind = 'zattoo'): AppConfig {
     epgRefreshMinutes: 60,
     timezone: 'Europe/Berlin',
     disabledChannels: [],
+    channelQuality: {},
     publicUrl: '',
     ffmpegPath: process.env.FFMPEG_PATH?.trim() || 'ffmpeg',
     providerUrl: 'https://zattoo.com',
@@ -91,12 +99,28 @@ function createDefaultConfig(initialSource: SourceKind = 'zattoo'): AppConfig {
 function normalizeConfig(config: AppConfig): AppConfig {
   return {
     ...config,
+    version: CURRENT_CONFIG_VERSION,
     friendlyName: config.friendlyName.trim(),
     publicUrl: normalizeBaseUrl(config.publicUrl),
     providerUrl: normalizeBaseUrl(config.providerUrl),
     ffmpegPath: config.ffmpegPath.trim(),
     disabledChannels: [...new Set(config.disabledChannels)].sort(),
+    channelQuality: Object.fromEntries(Object.entries(config.channelQuality).sort(([a], [b]) => a.localeCompare(b))),
   };
+}
+
+/**
+ * Migriert ältere `config.json`-Dateien auf das aktuelle Format.
+ * Version 1 (unversioniert) kannte weder `version` noch `channelQuality`.
+ */
+function migrateConfig(raw: Record<string, unknown>, defaults: AppConfig): Record<string, unknown> {
+  const version = typeof raw.version === 'number' && Number.isInteger(raw.version) ? raw.version : 1;
+  const merged: Record<string, unknown> = { ...defaults, ...raw };
+  if (version < 2) {
+    merged.version = 2;
+    if (merged.channelQuality === undefined || merged.channelQuality === null) merged.channelQuality = {};
+  }
+  return merged;
 }
 
 export interface ConfigChangedEvent {
@@ -133,10 +157,13 @@ export class ConfigStore extends EventEmitter {
     // Eine bereits persistierte Quelle gewinnt gegenüber dem Startwert aus der Umgebung.
     const defaults = createDefaultConfig(initialSource);
     let candidate: Record<string, unknown>;
+    let needsPersist = raw === null;
     if (raw === null) {
       candidate = defaults as unknown as Record<string, unknown>;
     } else if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
-      candidate = { ...defaults, ...(raw as Record<string, unknown>) };
+      const record = raw as Record<string, unknown>;
+      if (record.version !== CURRENT_CONFIG_VERSION || record.channelQuality === undefined) needsPersist = true;
+      candidate = migrateConfig(record, defaults);
     } else {
       throw new Error('config.json hat ein ungültiges Format.');
     }
@@ -147,7 +174,7 @@ export class ConfigStore extends EventEmitter {
     }
     const config = normalizeConfig(parsed.data);
     const store = new ConfigStore(filePath, config);
-    if (raw === null) await store.persist();
+    if (needsPersist) await store.persist();
     return store;
   }
 
@@ -196,6 +223,13 @@ export class ConfigStore extends EventEmitter {
 
   async setDisabledChannels(ids: string[]): Promise<Readonly<AppConfig>> {
     return this.update({ disabledChannels: ids });
+  }
+
+  async setChannelQuality(channelId: string, preference: QualityPreference | null): Promise<Readonly<AppConfig>> {
+    const next = { ...this.config.channelQuality };
+    if (preference === null) delete next[channelId];
+    else next[channelId] = preference;
+    return this.update({ channelQuality: next });
   }
 
   private async persist(): Promise<void> {
