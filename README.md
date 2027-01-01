@@ -25,7 +25,7 @@ Eine lokale Anwendung, die ein **eigenes Zattoo-Abo** als **HDHomeRun-Netzwerktu
 - **Statistik-Dashboard:** Eigener Menüpunkt „Statistik“ mit Laufzeit, Streams gesamt/aktiv, Neustarts, übertragener Datenmenge, aktueller/Peak-Bandbreite, Bandbreiten- und Tuner-Verlauf der letzten Stunde als Diagramm, Top-Sendern, Tageswerten der letzten 30 Tage, System-/Quelleninfos, Log-Level-Zählern und letzten Warnungen/Fehlern. Lifetime-Werte werden in `data/stats.json` persistiert.
 - **Diagnose & Betrieb:** Optionaler Token-Schutz nur für `/api/*`, Rate-Limit für Anmeldeversuche, rotierende Logdatei mit Download, `/metrics` für Prometheus, Backup/Restore der Einstellungen ohne Geheimnisse, automatische `config.json`-Migrationen und optionale HDHomeRun-UDP-Discovery.
 - **Stream-Stabilität:** Bricht FFmpeg mitten im Stream ab oder liefert es länger keine neuen Daten mehr (Stall-Watchdog, standardmäßig 20 s), löst die Bridge die Quelle neu auf und startet den Stream mit fortlaufendem MPEG-TS-Zeitstempel und Diskontinuitäts-Kennzeichnung neu – Spieler wiederholen so keine kurzen Abschnitte. Der erste Neustart erfolgt nach 250 ms, danach mit Backoff (1–30 s); nach 5 schnellen Fehlschlägen endet der Stream, damit der Client sauber neu verbindet. Restarts und Fehler erscheinen in `/api/status`.
-- **Engine-Stabilität:** Der normale DASH-Stream-Pfad (MagentaTV/Zattoo) nutzt exakt die bewährten FFmpeg-Standardoptionen wie im früheren dedizierten MagentaTV-Image – zusätzliche Reconnect-/Mux-Optionen hatten dort Mikro-Aussetzer verursacht und sind entfernt. HLS-Streams erhalten `seg_max_retry=20` (Standard wäre 0). Schwere Arbeiten (XMLTV-Erzeugung, gzip, EPG-Cache) laufen asynchron mit Event-Loop-Yields bzw. im libuv-Threadpool, damit aktive Streams nicht durch den Node-Hauptthread ins Stocken geraten.
+- **Engine-Stabilität:** Der normale DASH-Stream-Pfad (MagentaTV/Zattoo) nutzt die bewährten FFmpeg-Standardoptionen; HLS-Streams erhalten `seg_max_retry=20`. **DASH-Manifest-Rewrite:** Live-DASH-Manifeste werden lokal (127.0.0.1) abgerufen und für FFmpeg von `SegmentTemplate duration/startNumber` in eine `SegmentTimeline` umgeschrieben. Hintergrund: Der FFmpeg-DASH-Demuxer fordert bei Live-Manifesten ohne SegmentTimeline das aktuelle Segment am Live-Rand immer wieder an und erzeugt dadurch duplizierte Audiopakete mit 1-Tick-Zeitstempeln (Ruckler/Loops). Mit SegmentTimeline lädt FFmpeg jedes Segment genau einmal; relative URLs werden absolut aufgelöst, Provider-Header (z. B. MagentaTV `CID`) an FFmpeg weitergegeben und bei kurzen Manifest-Ausfällen das letzte gültige Manifest weiterliefert. Abschaltbar per `TVPROXY_DASH_REWRITE=0`. Schwere Arbeiten (XMLTV-Erzeugung, gzip, EPG-Cache) laufen asynchron mit Event-Loop-Yields bzw. im libuv-Threadpool.
 - **Deutsche Weboberfläche** für Übersicht, Sender, EPG, HDHomeRun und Einstellungen – responsive, ohne externe CDN-Abhängigkeiten.
 - **Demo-Modus** mit synthetischen Sendern, EPG und Teststream, um Oberfläche und Endpunkte ohne Zattoo-Konto auszuprobieren.
 - **Sicherheit**: Zugangsdaten werden lokal mit AES-256-GCM verschlüsselt, Passwörter und Cookies verlassen den Server nicht, Logs redigieren URLs und Tokens.
@@ -256,6 +256,7 @@ VLC, Kodi oder andere IPTV-Clients können die M3U-Playlist sowie die XMLTV-URL 
 | `TVPROXY_DISCOVERY` | – | `1` aktiviert HDHomeRun-UDP-Discovery auf Port 65001 (Antwort enthält Device-ID, Tuner-Anzahl und Basis-URL) |
 | `TVPROXY_DISCOVERY_PORT` | `65001` | Abweichender UDP-Port für die Discovery |
 | `TVPROXY_LOG_FILE` | `tvproxy.log` | Logdatei im Datenordner (max. 2 MB, eine `.1`-Sicherung); `0` deaktiviert die Datei |
+| `TVPROXY_DASH_REWRITE` | aktiv | `0` deaktiviert den lokalen DASH-Manifest-Rewrite (SegmentTimeline-Workaround gegen FFmpeg-Live-Loops) |
 | `TVPROXY_ZATTOO_EMAIL` | – | Zattoo-Login aus der Umgebung |
 | `TVPROXY_ZATTOO_PASSWORD` | – | Zattoo-Passwort aus der Umgebung |
 | `TVPROXY_MASTER_KEY` | – | Optionaler Schlüssel für die Credential-Verschlüsselung (Hex, Base64 oder Passphrase) |
@@ -352,7 +353,7 @@ Dieses Projekt ist kein offizielles Zattoo-Produkt. Die Nutzung erfolgt auf eige
 
 ```bash
 npm run typecheck        # TypeScript-Prüfung
-npm test                 # 105 automatisierte Tests (nur Mocks und Demo-Modus, keine echten Logins)
+npm test                 # 112 automatisierte Tests (nur Mocks und Demo-Modus, keine echten Logins)
 npm run build            # Produktions-Build nach dist/
 npm run dev              # Entwicklungsserver mit Neuladen
 ```

@@ -26,6 +26,7 @@ import { FfmpegRunner } from './streaming/ffmpeg.js';
 import { StreamService } from './streaming/stream-service.js';
 import { TunerManager } from './streaming/tuners.js';
 import { FairPlayProxy } from './streaming/fairplay.js';
+import { DashManifestProxy } from './streaming/dash-manifest.js';
 import { WidevineService } from './streaming/widevine.js';
 import { Logger, redactSensitive } from './util/logger.js';
 import { APP_NAME, APP_VERSION } from './version.js';
@@ -54,6 +55,7 @@ export interface ApplicationInstance {
   ffmpeg: FfmpegRunner;
   widevine: WidevineService;
   fairplay: FairPlayProxy;
+  dashProxy: DashManifestProxy;
   discovery: DiscoveryResponder;
   logger: Logger;
   dataDir: string;
@@ -103,6 +105,10 @@ export async function createApplication(options: CreateApplicationOptions): Prom
 
   const widevine = new WidevineService({ dataDir, env, logger });
   const fairplay = new FairPlayProxy(logger);
+  const dashProxy = new DashManifestProxy(logger, env.TVPROXY_DASH_REWRITE !== '0');
+  if (dashProxy.active) {
+    logger.info('dash', 'DASH-Manifest-Rewrite aktiv (SegmentTimeline verhindert Live-Segment-Loops).');
+  }
   if (widevine.isConfigured()) {
     logger.info('widevine', `Widevine-Entschlüsselung aktiv (CDM: ${path.basename(widevine.deviceFile)}).`);
   } else {
@@ -190,7 +196,7 @@ export async function createApplication(options: CreateApplicationOptions): Prom
     EpgService.cachePath(dataDir, currentKind),
   );
   const ffmpeg = new FfmpegRunner(() => configStore.get().ffmpegPath, logger);
-  const streams = new StreamService(tuners, currentBundle.adapter, ffmpeg, configStore, logger);
+  const streams = new StreamService(tuners, currentBundle.adapter, ffmpeg, configStore, logger, dashProxy);
   const stats = new StatsService(tuners, logger, StatsService.cachePath(dataDir));
   const runtime = new Runtime({ configStore, source: sourceContext, channels, epg, ffmpeg, tuners, stats, logger });
   const discovery = new DiscoveryResponder(() => {
@@ -383,6 +389,7 @@ export async function createApplication(options: CreateApplicationOptions): Prom
     ffmpeg,
     widevine,
     fairplay,
+    dashProxy,
     discovery,
     logger,
     dataDir,

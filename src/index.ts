@@ -54,6 +54,7 @@ async function main(): Promise<void> {
     logger.info('server', `Signal ${signal} empfangen, beende Anwendung …`);
     void runtime.stop().finally(() => {
       instance.fairplay.close();
+      instance.dashProxy.close();
       instance.discovery.stop();
       server.close(() => process.exit(0));
       setTimeout(() => process.exit(0), 4000).unref();

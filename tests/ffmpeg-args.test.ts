@@ -86,6 +86,19 @@ describe('buildFfmpegArgs', () => {
     expect(normal).not.toContain('-output_ts_offset');
   });
 
+  it('übergibt zusätzliche Provider-Header wie CID an FFmpeg', () => {
+    const args = buildFfmpegArgs({
+      url: 'https://cdn.example/master.mpd',
+      streamType: 'dash_widevine',
+      headers: { 'User-Agent': 'Magenta', CID: 'session::uuid', Referer: 'https://tv.example/' },
+    });
+    expect(args[args.indexOf('-user_agent') + 1]).toBe('Magenta');
+    const headerString = args[args.indexOf('-headers') + 1] ?? '';
+    expect(headerString).toContain('CID: session::uuid');
+    expect(headerString).toContain('Referer: https://tv.example/');
+    expect(headerString).toContain('\r\n');
+  });
+
   it('wählt die beste DASH-Repräsentation für Video und Audio', () => {
     const args = buildFfmpegArgs({
       url: 'https://cdn.example/master.mpd',

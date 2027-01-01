@@ -1,9 +1,10 @@
 import type { Request, Response } from 'express';
-import type { Channel } from '../domain/types.js';
+import type { Channel, ResolvedStream } from '../domain/types.js';
 import type { ConfigStore } from '../config.js';
 import { AppError } from '../errors.js';
 import type { SourceAdapter } from '../sources/types.js';
 import type { Logger } from '../util/logger.js';
+import type { DashManifestProxy } from './dash-manifest.js';
 import type { FfmpegProcess, FfmpegRunner } from './ffmpeg.js';
 import type { TunerLease, TunerManager } from './tuners.js';
 
@@ -47,11 +48,30 @@ export class StreamService {
     private readonly ffmpeg: FfmpegRunner,
     private readonly configStore: ConfigStore,
     private readonly logger: Logger,
+    private readonly dashProxy?: DashManifestProxy,
   ) {}
 
   /** Quellenwechsel ohne Neustart: laufende Streams gehören zur alten Quelle und werden vorher gestoppt. */
   setAdapter(adapter: SourceAdapter): void {
     this.adapter = adapter;
+  }
+
+  /**
+   * Leitet DASH-Manifeste über den lokalen Rewrite-Proxy (SegmentTimeline
+   * statt duration/startNumber), damit FFmpeg am Live-Rand keine Segmente
+   * mehrfach liest (Ursache für Loops/Ruckler).
+   */
+  private async prepareStream(stream: ResolvedStream): Promise<ResolvedStream> {
+    if (!this.dashProxy?.active) return stream;
+    if (stream.streamType !== 'dash' && stream.streamType !== 'dash_widevine') return stream;
+    if (!/^https?:\/\//i.test(stream.url)) return stream;
+    try {
+      const localUrl = await this.dashProxy.register(stream.url, stream.headers);
+      return { ...stream, url: localUrl };
+    } catch (error) {
+      this.logger.warn('stream', `DASH-Manifest-Proxy nicht verfügbar, nutze Original-URL: ${(error as Error).message}`);
+      return stream;
+    }
   }
 
   /**
@@ -102,10 +122,11 @@ export class StreamService {
 
     try {
       lease.setStage('resolving');
-      const resolved = await this.adapter.resolveLiveStream(
+      const resolvedRaw = await this.adapter.resolveLiveStream(
         { channelId: channel.id, quality: channel.quality, streamType: channel.streamType },
         controller.signal,
       );
+      const resolved = await this.prepareStream(resolvedRaw);
       lease.setStreamType(resolved.streamType);
       lease.setStage('starting');
       process = this.ffmpeg.start(resolved);
@@ -219,11 +240,12 @@ export class StreamService {
 
         try {
           lease.setStage(isRestart ? 'starting' : 'resolving');
-          const resolved = await this.adapter.resolveLiveStream(
+          const resolvedRaw = await this.adapter.resolveLiveStream(
             { channelId: channel.id, quality: channel.quality, streamType: channel.streamType },
             controller.signal,
           );
           if (controller.signal.aborted) throw new AppError('ABORTED', 'Der Stream wurde beendet.', 499);
+          const resolved = await this.prepareStream(resolvedRaw);
           lease.setStreamType(resolved.streamType);
           lease.setStage('starting');
 

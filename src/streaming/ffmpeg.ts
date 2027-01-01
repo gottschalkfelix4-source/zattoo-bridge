@@ -34,9 +34,19 @@ export function buildFfmpegArgs(stream: ResolvedStream, options: FfmpegStartOpti
 
   const args = ['-hide_banner', '-loglevel', 'warning', '-nostdin', '-fflags', '+genpts'];
   const userAgent = stream.headers['User-Agent'] ?? stream.headers['user-agent'];
-  const referer = stream.headers.Referer ?? stream.headers.referer;
   if (userAgent) args.push('-user_agent', userAgent);
-  if (referer) args.push('-headers', `Referer: ${referer}\r\n`);
+  // Zusätzliche Provider-Header (z. B. MagentaTV `CID`) an FFmpeg weitergeben,
+  // damit auch direkt geladene Segmente sie erhalten.
+  const headerLines: string[] = [];
+  for (const [name, value] of Object.entries(stream.headers)) {
+    if (!value || /[\r\n]/.test(name) || /[\r\n]/.test(value)) continue;
+    const lower = name.toLowerCase();
+    if (lower === 'user-agent' || lower === 'referer') continue;
+    headerLines.push(`${name}: ${value}`);
+  }
+  const referer = stream.headers.Referer ?? stream.headers.referer;
+  if (referer && !/[\r\n]/.test(referer)) headerLines.unshift(`Referer: ${referer}`);
+  if (headerLines.length > 0) args.push('-headers', `${headerLines.join('\r\n')}\r\n`);
   if (stream.decryptionKeys && stream.decryptionKeys.length > 0) {
     const keyDict = stream.decryptionKeys.map((entry) => `${entry.kid}=${entry.key}`).join(':');
     if (stream.streamType === 'hls7_fairplay') {
