@@ -42,7 +42,7 @@ export interface MagentaVodClientOptions {
 }
 
 type JsonObject = Record<string, unknown>;
-type FetchResult = { response: Response; url: string };
+type FetchResult = { response: Response; url: string; history: string[] };
 
 function isObject(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -118,49 +118,51 @@ function decodeHtml(value: string): string {
     .replace(/&gt;/g, '>');
 }
 
-function hiddenForm(html: string, pageUrl: string): { action: string; fields: Record<string, string> } | null {
-  const formMatch = /<form\b[^>]*>([\s\S]*?)<\/form>/gi.exec(html);
-  const formTag = formMatch ? /<form\b([^>]*)>/i.exec(formMatch[0])?.[1] ?? '' : '';
-  const actionMatch = /\baction\s*=\s*["']([^"']+)["']/i.exec(formTag);
+function parseFormInputs(source: string): Record<string, string> {
   const fields: Record<string, string> = {};
-  const inputPattern = /<input\b([^>]*)>/gi;
-  const source = formMatch?.[1] ?? html;
-  for (const match of source.matchAll(inputPattern)) {
+  for (const match of source.matchAll(/<input\b([^>]*)>/gi)) {
     const attributes = match[1] ?? '';
     const name = /\bname\s*=\s*["']([^"']+)["']/i.exec(attributes)?.[1];
     const type = /\btype\s*=\s*["']([^"']+)["']/i.exec(attributes)?.[1]?.toLowerCase();
     const value = /\bvalue\s*=\s*["']([^"']*)["']/i.exec(attributes)?.[1];
     if (name && (type === 'hidden' || value !== undefined)) fields[decodeHtml(name)] = decodeHtml(value ?? '');
   }
-  // Manche Telekom-Seiten verwenden keine klassische <form>, sondern versteckte Inputs.
-  if (Object.keys(fields).length === 0) {
-    for (const match of html.matchAll(inputPattern)) {
-      const attributes = match[1] ?? '';
-      const name = /\bname\s*=\s*["']([^"']+)["']/i.exec(attributes)?.[1];
-      const type = /\btype\s*=\s*["']([^"']+)["']/i.exec(attributes)?.[1]?.toLowerCase();
-      const value = /\bvalue\s*=\s*["']([^"']*)["']/i.exec(attributes)?.[1];
-      if (name && type === 'hidden') fields[decodeHtml(name)] = decodeHtml(value ?? '');
-    }
-  }
-  if (Object.keys(fields).length === 0 && !actionMatch) return null;
-  const action = actionMatch ? decodeHtml(actionMatch[1]!) : pageUrl;
-  let resolvedAction = action;
+  return fields;
+}
+
+function resolveAction(action: string | undefined, pageUrl: string): string {
+  if (!action) return pageUrl;
   try {
-    resolvedAction = new URL(action, pageUrl).toString();
+    return new URL(action, pageUrl).toString();
   } catch {
     // Bei einer ungültigen Action bleibt der bisherige Wert erhalten;
     // der folgende Request erzeugt dann eine klare Protocol-/Network-Meldung.
+    return pageUrl;
   }
-  return {
-    action: resolvedAction,
-    fields,
-  };
+}
+
+function hiddenForm(html: string, pageUrl: string): { action: string; fields: Record<string, string> } | null {
+  let best: { action: string; fields: Record<string, string>; score: number } | null = null;
+  for (const match of html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/gi)) {
+    const formTag = match[1] ?? '';
+    const actionMatch = /\baction\s*=\s*["']([^"']+)["']/i.exec(formTag);
+    const actionRaw = actionMatch ? decodeHtml(actionMatch[1]!) : undefined;
+    const fields = parseFormInputs(match[2] ?? '');
+    const text = `${actionRaw ?? ''} ${Object.keys(fields).join(' ')}`;
+    const score = /pw_usr|pw_pwd|hidden_usr|passid02|factorx/i.test(text) ? 2 : 1;
+    if (!best || score > best.score) best = { action: resolveAction(actionRaw, pageUrl), fields, score };
+  }
+  if (best) return { action: best.action, fields: best.fields };
+
+  // Manche Telekom-Seiten verwenden keine klassische <form>, sondern versteckte Inputs.
+  const globalFields = parseFormInputs(html);
+  return Object.keys(globalFields).length > 0 ? { action: pageUrl, fields: globalFields } : null;
 }
 
 function extractLoginRedirect(html: string): string | null {
   const patterns = [
-    /loginRedirectUrl\s*[:=]\s*["']([^"']+)["']/i,
-    /login_redirect_url\s*[:=]\s*["']([^"']+)["']/i,
+    /["']?loginRedirectUrl["']?\s*[:=]\s*["']([^"']+)["']/i,
+    /["']?login_redirect_url["']?\s*[:=]\s*["']([^"']+)["']/i,
     /name\s*=\s*["']loginRedirectUrl["'][^>]*value\s*=\s*["']([^"']+)["']/i,
     /value\s*=\s*["']([^"']+)["'][^>]*name\s*=\s*["']loginRedirectUrl["']/i,
   ];
@@ -172,11 +174,24 @@ function extractLoginRedirect(html: string): string | null {
   return urlMatch ? decodeHtml(urlMatch[0]) : null;
 }
 
-function extractCodeAndState(html: string, pageUrl: string): { code: string; state: string } | null {
-  const url = new URL(pageUrl);
-  const code = url.searchParams.get('code') || url.searchParams.get('returnCode');
-  const state = url.searchParams.get('state');
-  if (code && state) return { code, state };
+function codeStateFromUrl(pageUrl: string): { code: string; state: string } | null {
+  try {
+    const url = new URL(pageUrl);
+    const code = url.searchParams.get('code') || url.searchParams.get('returnCode');
+    const state = url.searchParams.get('state');
+    return code && state ? { code, state } : null;
+  } catch {
+    return null;
+  }
+}
+
+function extractCodeAndState(html: string, pageUrl: string, history: string[] = []): { code: string; state: string } | null {
+  const fromUrl = codeStateFromUrl(pageUrl);
+  if (fromUrl) return fromUrl;
+  for (const visited of [...history].reverse()) {
+    const fromHistory = codeStateFromUrl(visited);
+    if (fromHistory) return fromHistory;
+  }
   const read = (name: string): string | undefined => {
     const patterns = [
       new RegExp(`name\\s*=\\s*["']${name}["'][^>]*value\\s*=\\s*["']([^"']+)["']`, 'i'),
@@ -192,6 +207,18 @@ function extractCodeAndState(html: string, pageUrl: string): { code: string; sta
   const resolvedCode = read('returnCode') || read('code');
   const resolvedState = read('state');
   return resolvedCode && resolvedState ? { code: resolvedCode, state: resolvedState } : null;
+}
+
+function smilMediaUrl(body: string, baseUrl: string): string | undefined {
+  const match = /<(?:[a-z0-9]+:)?media\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/i.exec(body);
+  if (!match?.[1]) return undefined;
+  const raw = decodeHtml(match[1]).trim();
+  if (!raw) return undefined;
+  try {
+    return new URL(raw, baseUrl).toString();
+  } catch {
+    return /^https?:\/\//i.test(raw) ? raw : undefined;
+  }
 }
 
 function mediaType(value: string | undefined): VodMediaType {
@@ -521,6 +548,7 @@ export class MagentaVodClient {
   private readonly cookies = new CookieJar();
   private session: MagentaVodSessionSnapshot | null = null;
   private loginPromise: Promise<MagentaVodSessionSnapshot> | null = null;
+  private loginFailure: { at: number; error: AppError } | null = null;
 
   constructor(options: MagentaVodClientOptions) {
     this.logger = options.logger;
@@ -542,15 +570,19 @@ export class MagentaVodClient {
   private async request(url: string, init: RequestInit = {}, depth = 0): Promise<FetchResult> {
     if (depth > 12) throw new AppError('MAGENTA_VOD_PROTOCOL', 'Zu viele Weiterleitungen beim MagentaTV-Login.', 502);
     const headers = new Headers(init.headers);
-    headers.set('User-Agent', USER_AGENT);
-    headers.set('Accept', 'application/json, text/html, */*');
+    if (!headers.has('User-Agent')) headers.set('User-Agent', USER_AGENT);
+    if (!headers.has('Accept')) headers.set('Accept', 'application/json, text/html, */*');
     const cookie = this.cookies.header();
     if (cookie) headers.set('Cookie', cookie);
     let response: Response;
     try {
-      response = await this.fetchImpl(url, { ...init, headers, redirect: 'manual' });
+      const timeout = AbortSignal.timeout(30_000);
+      const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+      response = await this.fetchImpl(url, { ...init, headers, redirect: 'manual', signal });
     } catch (error) {
-      if ((error as Error).name === 'AbortError') throw new AppError('ABORTED', 'Der MagentaTV-Zugriff wurde abgebrochen.', 499);
+      if ((error as Error).name === 'AbortError' || init.signal?.aborted) {
+        throw new AppError('ABORTED', 'Der MagentaTV-Zugriff wurde abgebrochen.', 499);
+      }
       throw new AppError('MAGENTA_VOD_NETWORK', `MagentaTV ist nicht erreichbar: ${(error as Error).message}`, 502, true);
     }
     this.cookies.store(response);
@@ -559,7 +591,11 @@ export class MagentaVodClient {
       const nextUrl = new URL(location, url).toString();
       // Auch redirected Telekom-Endpunkte erwarten Device-, Session- und
       // Authorization-Header. Sie dürfen beim Follow nicht verloren gehen.
-      return this.request(nextUrl, { method: 'GET', headers }, depth + 1);
+      const redirectHeaders = new Headers(headers);
+      redirectHeaders.delete('content-type');
+      redirectHeaders.delete('content-length');
+      const followed = await this.request(nextUrl, { method: 'GET', headers: redirectHeaders }, depth + 1);
+      return { ...followed, history: [url, ...followed.history] };
     }
     if (!response.ok) {
       const target = new URL(url);
@@ -574,7 +610,7 @@ export class MagentaVodClient {
         true,
       );
     }
-    return { response, url };
+    return { response, url, history: [url] };
   }
 
   private async requestJson(url: string, init: RequestInit = {}): Promise<unknown> {
@@ -597,15 +633,30 @@ export class MagentaVodClient {
 
   private async fetchStructuredCatalog(menuPayload: unknown): Promise<VodCatalog> {
     const lanes = structuredLanes(menuPayload);
-    const results = await Promise.all(lanes.map(async (lane) => {
-      try {
-        const payload = await this.requestJson(lane.url, { headers: this.authHeaders() });
-        return laneItems(payload, lane.title);
-      } catch (error) {
-        this.logger.warn('magenta-vod', `Lane ${lane.title} konnte nicht geladen werden: ${(error as Error).message}`);
+    const results: VodItem[][] = [];
+    // Nicht alle Lanes gleichzeitig anfragen: der TVHubs-Endpunkt bricht bei
+    // zu vielen parallelen Verbindungen mit "fetch failed" ab.
+    const concurrency = 3;
+    for (let index = 0; index < lanes.length; index += concurrency) {
+      const batch = lanes.slice(index, index + concurrency);
+      const batchResults = await Promise.all(batch.map(async (lane) => {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          try {
+            const payload = await this.requestJson(lane.url, { headers: this.authHeaders() });
+            return laneItems(payload, lane.title);
+          } catch (error) {
+            if (attempt === 0 && error instanceof AppError && error.code === 'MAGENTA_VOD_NETWORK') {
+              await new Promise((resolve) => setTimeout(resolve, 300));
+              continue;
+            }
+            this.logger.warn('magenta-vod', `Lane ${lane.title} konnte nicht geladen werden: ${(error as Error).message}`);
+            return [];
+          }
+        }
         return [];
-      }
-    }));
+      }));
+      results.push(...batchResults);
+    }
     return makeCatalog(results.flat());
   }
 
@@ -624,6 +675,9 @@ export class MagentaVodClient {
         || error.code === 'MAGENTA_VOD_PROTOCOL'
         || (error.code === 'MAGENTA_VOD_PARSE' && !this.session)
       )) {
+        if (this.session && error.code === 'MAGENTA_VOD_HTTP' && error.status === 401) {
+          await this.clearSession();
+        }
         // Der Menü-Endpunkt kann eine Sitzungsanmeldung verlangen oder nur einen Gastkatalog liefern.
         await this.ensureSession();
         return this.loadCatalog();
@@ -632,12 +686,37 @@ export class MagentaVodClient {
     }
   }
 
-  async loginWithCredentials(email: string, password: string): Promise<MagentaVodSessionSnapshot> {
+  async loginWithCredentials(email: string, password: string, force = false): Promise<MagentaVodSessionSnapshot> {
     if (this.loginPromise) return this.loginPromise;
-    this.loginPromise = this.doLogin(email, password).finally(() => {
+    if (!force && this.loginFailure && Date.now() - this.loginFailure.at < 60_000) {
+      throw this.loginFailure.error;
+    }
+    this.loginPromise = this.doLogin(email, password).then((session) => {
+      this.loginFailure = null;
+      return session;
+    }).catch((error: unknown) => {
+      const appError = error instanceof AppError
+        ? error
+        : new AppError('MAGENTA_VOD_LOGIN', 'Der Telekom-Web-Login ist fehlgeschlagen.', 401);
+      this.loginFailure = { at: Date.now(), error: appError };
+      throw appError;
+    }).finally(() => {
       this.loginPromise = null;
     });
     return this.loginPromise;
+  }
+
+  private async postLoginForm(action: string, fields: Record<string, string>, referer: string): Promise<FetchResult> {
+    return this.request(action || IDM_FACTORX, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        Origin: 'https://accounts.login.idm.telekom.com',
+        Referer: referer,
+      },
+      body: new URLSearchParams(fields).toString(),
+    });
   }
 
   private async doLogin(email: string, password: string): Promise<MagentaVodSessionSnapshot> {
@@ -652,45 +731,68 @@ export class MagentaVodClient {
       Referer: 'https://web.magentatv.de/',
     };
     const login = await this.request(loginUrl, { headers: sessionHeaders });
-    const loginHtml = await login.response.text();
-    const redirectUrl = extractLoginRedirect(loginHtml);
+    const loginBody = await login.response.text();
+    const redirectUrl = extractLoginRedirect(loginBody);
     let oidc = login;
-    if (redirectUrl) oidc = await this.request(new URL(redirectUrl, login.url).toString());
-    else if (!login.url.includes('accounts.login.idm.telekom.com')) {
+    if (redirectUrl) {
+      oidc = await this.request(new URL(redirectUrl, login.url).toString(), {
+        headers: { Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
+      });
+    } else if (!login.url.includes('accounts.login.idm.telekom.com')) {
       throw new AppError('MAGENTA_VOD_PROTOCOL', 'Der Telekom-Web-Login konnte nicht gestartet werden.', 502);
     }
 
     const oidcHtml = await oidc.response.text();
-    let form = hiddenForm(oidcHtml, oidc.url);
+    const form = hiddenForm(oidcHtml, oidc.url);
     if (!form) throw new AppError('MAGENTA_VOD_PROTOCOL', 'Das Telekom-Anmeldeformular wurde nicht gefunden.', 502);
 
-    let codeState: { code: string; state: string } | null = null;
-    let lastResultUrl = oidc.url;
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      const fields = {
-        ...form.fields,
-        pw_usr: email,
-        pw_pwd: password,
-      };
-      const body = new URLSearchParams(fields).toString();
-      const result = await this.request(form.action || IDM_FACTORX, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body,
-      });
-      const html = await result.response.text();
-      lastResultUrl = result.url;
-      codeState = extractCodeAndState(html, result.url);
-      if (codeState) break;
-      const nextForm = hiddenForm(html, result.url);
-      if (!nextForm) break;
-      form = nextForm;
-    }
+    // Der Telekom-Login ist zweistufig: zuerst Benutzername, dann Passwort.
+    // Beide Seiten enthalten jeweils neue versteckte Felder (XSRF, tid, ...).
+    let result = await this.postLoginForm(form.action, {
+      ...form.fields,
+      'x-show-cancel': 'false',
+      bdata: '',
+      pw_usr: email,
+      pw_submit: '',
+      hidden_pwd: '',
+    }, oidc.url);
+    let html = await result.response.text();
+    let history = [...result.history];
+    let codeState = extractCodeAndState(html, result.url, history);
+
     if (!codeState) {
-      // Der Code kann auch im Redirect zum SSO2-Endpunkt stehen; request() folgt diesen bereits.
-      codeState = extractCodeAndState('', lastResultUrl);
+      if (/Kundennummer/i.test(html)) {
+        throw new AppError('MAGENTA_VOD_LOGIN', 'Der Telekom-Login verlangt eine Kundennummer. Bitte im Telekom-Login mit E-Mail-Adresse und Passwort ohne Kundennummer anmelden.', 401);
+      }
+      const passwordPage = hiddenForm(html, result.url) ?? { action: IDM_FACTORX, fields: {} };
+      result = await this.postLoginForm(passwordPage.action, {
+        ...passwordPage.fields,
+        hidden_usr: email,
+        bdata: '',
+        pw_pwd: password,
+        pw_submit: '',
+      }, result.url);
+      html = await result.response.text();
+      history = [...history, ...result.history];
+      codeState = extractCodeAndState(html, result.url, history);
     }
-    if (!codeState) throw new AppError('MAGENTA_VOD_LOGIN', 'Der Telekom-Web-Login konnte nicht abgeschlossen werden. Bitte erneut versuchen.', 401);
+
+    if (!codeState && /Passkey:/i.test(html)) {
+      const passkeyPage = hiddenForm(html, result.url) ?? { action: IDM_FACTORX, fields: {} };
+      result = await this.postLoginForm(passkeyPage.action, {
+        ...passkeyPage.fields,
+        pkc: '',
+        webauthnError: '',
+        dont_ask_again: '',
+      }, result.url);
+      html = await result.response.text();
+      history = [...history, ...result.history];
+      codeState = extractCodeAndState(html, result.url, history);
+    }
+
+    if (!codeState) {
+      throw new AppError('MAGENTA_VOD_LOGIN', 'Der Telekom-Web-Login konnte nicht abgeschlossen werden. Bitte E-Mail und Passwort prüfen und erneut versuchen.', 401);
+    }
 
     const authenticate = await this.requestJson(`${SSO2_BASE}/authenticate`, {
       method: 'POST',
@@ -705,24 +807,31 @@ export class MagentaVodClient {
     const personaToken = firstString(userInfo, ['personaToken']) || firstString(authenticate, ['personaToken']);
     const userId = firstString(userInfo, ['userId']) || firstString(authenticate, ['userId']);
     if (!personaToken) throw new AppError('MAGENTA_VOD_LOGIN', 'Der Telekom-Login lieferte kein Persona-Token.', 401);
-    const authenticatedHeaders = {
-      ...sessionHeaders,
-      Authorization: `Basic ${personaToken}`,
-    };
 
-    const tokensPayload = await this.requestJson(`${SSO2_BASE}/get-tokens`, {
-      method: 'POST',
-      headers: authenticatedHeaders,
-      body: JSON.stringify({ scopes: ['EPG', 'VOD'] }),
-    });
+    const tokenBody = JSON.stringify({ scopes: ['EPG', 'VOD'] });
+    let tokensPayload: unknown;
+    try {
+      // SSO2 autorisiert über die Login-Cookies aus /authenticate.
+      tokensPayload = await this.requestJson(`${SSO2_BASE}/get-tokens`, {
+        method: 'POST',
+        headers: sessionHeaders,
+        body: tokenBody,
+      });
+    } catch (error) {
+      if (!(error instanceof AppError) || error.code !== 'MAGENTA_VOD_HTTP') throw error;
+      // Ältere/alternative SSO2-Varianten erwarten das Persona-Token zusätzlich als Basic-Auth.
+      tokensPayload = await this.requestJson(`${SSO2_BASE}/get-tokens`, {
+        method: 'POST',
+        headers: { ...sessionHeaders, Authorization: `Basic ${personaToken}` },
+        body: tokenBody,
+      });
+    }
     const tokens = isObject(tokensPayload) && isObject(tokensPayload.tokens) ? tokensPayload.tokens : {};
     const vodToken = firstString(isObject(tokens.VOD) ? tokens.VOD : {}, ['token']) || firstString(tokens, ['VOD']);
     if (!vodToken) throw new AppError('MAGENTA_VOD_LOGIN', 'Für die Mediathek wurde kein VOD-Token ausgestellt.', 401);
 
     const bootstrapUrl = `${VOD_BOOTSTRAP_URL}?model=WEB-MTV&deviceId=${encodeURIComponent(this.deviceId)}&appname=vod&appVersion=1792&firmware=Windows+10&runtimeVersion=Mozilla%2F5.0&duid=${encodeURIComponent(this.deviceId)}%7Cresolution%3Dhdr&$redirect=false`;
-    const bootstrapPayload = await this.requestJson(bootstrapUrl, {
-      headers: authenticatedHeaders,
-    });
+    const bootstrapPayload = await this.requestJson(bootstrapUrl);
     const bootstrap = isObject(bootstrapPayload) ? bootstrapPayload : {};
     const sts = isObject(bootstrap.sts) ? bootstrap.sts : {};
     const deviceToken = firstString(sts, ['deviceToken']) || firstString(bootstrap, ['deviceToken']);
@@ -795,6 +904,11 @@ export class MagentaVodClient {
     return session;
   }
 
+  private async clearSession(): Promise<void> {
+    this.session = null;
+    await this.saveSession?.(null).catch(() => undefined);
+  }
+
   async ensureSession(): Promise<MagentaVodSessionSnapshot> {
     if (this.session) return this.session;
     if (this.loadSession) {
@@ -845,7 +959,10 @@ export class MagentaVodClient {
       if (items.length === 0) throw new AppError('MAGENTA_VOD_PARSE', 'Für das VOD-Angebot wurden keine Episoden oder Filme gefunden.', 502);
       return items;
     } catch (error) {
-      if (error instanceof AppError && error.code === 'MAGENTA_VOD_HTTP') {
+      // Nur bei abgelaufener Sitzung (401/403) neu anmelden; ein fehlender Titel (HTTP 400/404)
+      // darf keinen erneuten Login-Versuch auslösen.
+      if (error instanceof AppError && error.code === 'MAGENTA_VOD_HTTP' && error.status === 401) {
+        await this.clearSession();
         await this.ensureSession();
         const payload = await this.requestJson(item.detailsUrl, { headers: this.authHeaders() });
         const items = detailsItems(payload, item);
@@ -856,21 +973,61 @@ export class MagentaVodClient {
     }
   }
 
+  private async resolveMediaUrl(selectedUrl: string, headers: Record<string, string>): Promise<{ url: string; streamType?: VodStreamType; licenseUrl?: string }> {
+    try {
+      const media = await this.request(selectedUrl, { headers });
+      const body = await media.response.text();
+      const smilUrl = smilMediaUrl(body, media.url);
+      if (smilUrl) {
+        return {
+          url: smilUrl,
+          streamType: /\.m3u8(\?|$)/i.test(smilUrl) ? 'hls' : 'dash_widevine',
+        };
+      }
+      if (/<MPD\b/i.test(body)) return { url: media.url };
+      try {
+        const parsed: unknown = JSON.parse(body);
+        const found = extractStream(parsed);
+        if (found) return found;
+      } catch {
+        // Kein JSON; die ausgewählte URL bleibt der Stream.
+      }
+    } catch (error) {
+      this.logger.warn('magenta-vod', `Player-Medien-URL konnte nicht aufgelöst werden: ${(error as Error).message}`);
+    }
+    return { url: selectedUrl };
+  }
+
   async resolveStream(itemId: string, playerUrl?: string): Promise<ResolvedVodStream> {
-    const session = await this.ensureSession();
-    const targetUrl = playerUrl || `${VOD_PLAYER_BASE}${encodeURIComponent(itemId)}?deviceId=${encodeURIComponent(session.deviceId)}&assetId=${encodeURIComponent(itemId)}`;
-    const payload = await this.requestJson(targetUrl, { headers: this.playerAuthHeaders() });
+    let session = await this.ensureSession();
+    const targetUrlFor = (current: MagentaVodSessionSnapshot): string => playerUrl
+      || `${VOD_PLAYER_BASE}${encodeURIComponent(itemId)}?deviceId=${encodeURIComponent(current.deviceId)}&assetId=${encodeURIComponent(itemId)}`;
+    const loadPlayer = (): Promise<unknown> => this.requestJson(targetUrlFor(session), { headers: this.playerAuthHeaders() });
+    let payload: unknown;
+    try {
+      payload = await loadPlayer();
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'MAGENTA_VOD_HTTP' && error.status === 401) {
+        await this.clearSession();
+        session = await this.ensureSession();
+        payload = await loadPlayer();
+      } else {
+        throw error;
+      }
+    }
     const representations = playerRepresentations(payload);
     let stream: { url: string; streamType: VodStreamType; licenseUrl?: string };
     if (representations.length > 0) {
       const selected = representations[0]!;
+      const mediaHeaders = this.playerAuthHeaders();
+      const resolvedMedia = await this.resolveMediaUrl(selected.url, mediaHeaders);
       const lapb = `<lapb version="2"><contentNo>${selected.contentNumber}</contentNo><profile>sl-windows</profile><auth type="sts">${session.vodToken}</auth><agent>WEB-MTV</agent><recovery allow="false"/><requestId>${randomUUID()}</requestId><serviceId>MAGENTATVAPP</serviceId></lapb>`;
       const deviceId = Buffer.from(session.deviceId, 'utf8').toString('base64');
       const lapbEncoded = Buffer.from(lapb, 'utf8').toString('base64');
       stream = {
-        url: selected.url,
-        streamType: 'dash_widevine',
-        licenseUrl: `${VOD_LICENSE_URL}?Customclientid=${encodeURIComponent(deviceId)}&Lapb=${encodeURIComponent(lapbEncoded)}`,
+        url: resolvedMedia.url,
+        streamType: resolvedMedia.streamType ?? 'dash_widevine',
+        licenseUrl: resolvedMedia.licenseUrl ?? `${VOD_LICENSE_URL}?Customclientid=${encodeURIComponent(deviceId)}&Lapb=${encodeURIComponent(lapbEncoded)}`,
       };
     } else {
       const fallback = extractStream(payload);

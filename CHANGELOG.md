@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **MagentaTV-Mediathek:** Der zweistufige Telekom-Web-Login (erst Benutzername, dann Passwort mit den jeweiligen versteckten Formularfeldern), der SSO2-Tokenabruf und die Auflösung der SMIL-Player-URL zur eigentlichen DASH-Manifest-URL wurden korrigiert. Fehlende Einzeltitel (HTTP 400/404) lösen keinen erneuten Login mehr aus, Login-Fehler werden 60 Sekunden zwischengespeichert, und VOD-Lanes werden gedrosselt mit Wiederholung geladen.
+
 - **Eine Quelle wählbar statt zwei Images:** Zattoo, MagentaTV 2.0 und Demo lassen sich in der Weboberfläche (`Einstellungen → Quelle`) ohne Neustart wechseln. Gespeicherte Anmeldungen und Sender-/EPG-Caches bleiben je Quelle erhalten; `TVPROXY_SOURCE` ist nur noch der Startwert beim allerersten Start.
 - Ein einziges Unraid-Template (`unraid/bridge.xml`) ersetzt die bisherigen Zattoo- und MagentaTV-Templates.
 - Legacy-Client `magenta-client.ts` entfernt (wurde nicht mehr verwendet); MagentaTV nutzt ausschließlich die 2.0-Geräte-Anmeldung.

@@ -261,7 +261,7 @@ export class MagentaAdapter implements SourceAdapter {
   }
 
   async loginVod(email: string, password: string): Promise<void> {
-    await this.vodClient.loginWithCredentials(email, password);
+    await this.vodClient.loginWithCredentials(email, password, true);
   }
 
   async fetchVodCatalog(): Promise<VodCatalog> {

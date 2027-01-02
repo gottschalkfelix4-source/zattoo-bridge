@@ -7,6 +7,7 @@ interface Call {
   url: string;
   method: string;
   headers: Record<string, string>;
+  body?: string;
 }
 
 type Handler = (call: Call) => Response;
@@ -27,6 +28,7 @@ function createClient(
       url: String(input),
       method: String(init?.method ?? 'GET').toUpperCase(),
       headers: Object.fromEntries(new Headers(init?.headers as HeadersInit | undefined).entries()),
+      ...(typeof init?.body === 'string' ? { body: init.body } : {}),
     };
     calls.push(call);
     const handler = queue.shift();
@@ -264,20 +266,34 @@ describe('MagentaVodClient', () => {
     });
     const queue: Handler[] = [
       (call) => {
-        expect(call.url).toContain('/login?');
+        expect(call.url).toContain('/login');
         expect(call.headers['application-id']).toBe('ngtv');
         expect(call.headers['device-id']).toBeTruthy();
         expect(call.headers['session-id']).toBeTruthy();
-        return html('loginRedirectUrl: "https://accounts.login.idm.telekom.com/factorx"');
+        return jsonResponse({ loginRedirectUrl: 'https://accounts.login.idm.telekom.com/oauth2/auth?client_id=test' });
       },
       (call) => {
-        expect(call.url).toContain('accounts.login.idm.telekom.com/factorx');
-        return html('<form action="/factorx?code=web-code&state=web-state"><input type="hidden" name="returnCode" value="web-code"></form>');
+        expect(call.url).toContain('accounts.login.idm.telekom.com/oauth2/auth');
+        return html('<form action="/factorx"><input type="hidden" name="tid" value="tid-1"><input type="hidden" name="xsrf_abc" value="xsrf-1"></form>');
       },
       (call) => {
         expect(call.method).toBe('POST');
-        expect(call.url).toBe('https://accounts.login.idm.telekom.com/factorx?code=web-code&state=web-state');
-        return html('');
+        expect(call.url).toBe('https://accounts.login.idm.telekom.com/factorx');
+        expect(new URLSearchParams(String(call.body)).get('pw_usr')).toBe('user@example.de');
+        expect(new URLSearchParams(String(call.body)).get('pw_submit')).toBe('');
+        expect(new URLSearchParams(String(call.body)).get('pw_pwd')).toBeNull();
+        return html('<form action="/factorx"><input type="hidden" name="tid" value="tid-2"><input type="hidden" name="pw_pwd" value=""></form>');
+      },
+      (call) => {
+        expect(call.method).toBe('POST');
+        expect(new URLSearchParams(String(call.body)).get('pw_pwd')).toBe('secret');
+        expect(new URLSearchParams(String(call.body)).get('hidden_usr')).toBe('user@example.de');
+        expect(new URLSearchParams(String(call.body)).get('tid')).toBe('tid-2');
+        return new Response('', { status: 302, headers: { location: 'https://web.magentatv.de/authn/idm?code=web-code&state=web-state' } });
+      },
+      (call) => {
+        expect(call.url).toBe('https://web.magentatv.de/authn/idm?code=web-code&state=web-state');
+        return html('ok');
       },
       (call) => {
         expect(call.url).toContain('/authenticate');
@@ -285,12 +301,11 @@ describe('MagentaVodClient', () => {
       },
       (call) => {
         expect(call.url).toContain('/get-tokens');
-        expect(call.headers.authorization).toBe('Basic web-persona');
+        expect(call.headers.authorization).toBeUndefined();
         return jsonResponse({ tokens: { VOD: { token: 'web-vod-token' } } });
       },
       (call) => {
         expect(call.url).toContain('/bootstrap/iptv2015/v1/manifest');
-        expect(call.headers.authorization).toBe('Basic web-persona');
         return jsonResponse({ sts: { deviceToken: 'web-device-token' } });
       },
     ];
@@ -306,9 +321,77 @@ describe('MagentaVodClient', () => {
       personaToken: 'web-persona',
       userId: 'user-1',
     });
-    expect(calls).toHaveLength(6);
-    expect(calls[4]?.headers.authorization).toBe('Basic web-persona');
-    expect(calls[5]?.headers.authorization).toBe('Basic web-persona');
+    expect(calls).toHaveLength(8);
+    expect(calls[7]?.headers.authorization).toBeUndefined();
+  });
+
+  it('löst die SMIL-Player-URL zur eigentlichen DASH-URL auf', async () => {
+    const session: MagentaVodSessionSnapshot = {
+      deviceToken: 'device-token',
+      tAuth: 'vod-token',
+      vodToken: 'vod-token',
+      deviceId: 'A1B2C3D4',
+    };
+    const queue: Handler[] = [
+      (call) => {
+        expect(call.url).toContain('/PlayerRedirect/movie-1?');
+        return jsonResponse({
+          content: {
+            feature: {
+              representations: [
+                {
+                  type: 'MpegDash',
+                  quality: 'HD',
+                  contentPackages: [{ contentNumber: '2', media: { href: 'https://wcps.test/player/media' } }],
+                },
+              ],
+            },
+          },
+        });
+      },
+      (call) => {
+        expect(call.url).toBe('https://wcps.test/player/media');
+        expect(call.headers.authorization).toBe('TAuth realm="ngtvvod",tauth_token="vod-token"');
+        return new Response(
+          '<smil><body><seq><media src="https://cdn.test/movie.mpd?token=1&amp;x=2" /></seq></body></smil>',
+          { status: 200, headers: { 'content-type': 'application/xml' } },
+        );
+      },
+    ];
+    const { client } = createClient(queue, session);
+    const stream = await client.resolveStream('movie-1');
+    expect(stream.url).toBe('https://cdn.test/movie.mpd?token=1&x=2');
+    expect(stream.streamType).toBe('dash_widevine');
+    const license = new URL(stream.licenseUrl!);
+    expect(license.searchParams.get('Customclientid')).toBe(Buffer.from('A1B2C3D4').toString('base64'));
+    const lapb = Buffer.from(license.searchParams.get('Lapb')!, 'base64').toString('utf8');
+    expect(lapb).toContain('<contentNo>2</contentNo>');
+    expect(lapb).toContain('<auth type="sts">vod-token</auth>');
+  });
+
+  it('meldet sich bei einem fehlenden Titel nicht neu an', async () => {
+    const session: MagentaVodSessionSnapshot = {
+      deviceToken: 'device-token',
+      tAuth: 'vod-token',
+      vodToken: 'vod-token',
+      deviceId: 'A1B2C3D4',
+    };
+    const queue: Handler[] = [
+      () => jsonResponse({ error: 'not found' }, 400),
+    ];
+    const { client, calls } = createClient(queue, session, {
+      personaToken: 'live-persona',
+      deviceId: 'A1B2C3D4',
+      sessionId: 'live-session',
+    }, { email: 'user@example.de', password: 'secret' });
+    await expect(client.fetchVodDetails({
+      id: 'missing',
+      title: 'Fehlt',
+      mediaType: 'movie',
+      category: 'Filme',
+      detailsUrl: 'https://wcps.test/details/missing',
+    })).rejects.toThrow('HTTP 400');
+    expect(calls).toHaveLength(1);
   });
 
   it('übernimmt eine kurze Live-TV-Geräte-ID unverändert', async () => {
