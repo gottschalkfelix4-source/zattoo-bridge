@@ -838,7 +838,7 @@
           </section>
           <section class="panel">
             <div class="panel-head"><div><h2>Jellyfin-Bibliothek</h2></div></div>
-            <p class="hint">Der Export erzeugt <strong>data/jellyfin/Magenta Mediathek</strong>. In Jellyfin diese Ordner als separate Mediathek einbinden.</p>
+            <p class="hint">Der Export erzeugt <strong>data/jellyfin/Magenta Mediathek</strong> mit zwei Oberordnern: <strong>Filme</strong> und <strong>Serien</strong>. In Jellyfin diesen Ordner als separate Mediathek einbinden.</p>
             <div id="vod-export-result" class="account-state"></div>
             <p class="field-hint">Widevine-DASH wird über FFmpeg und die Widevine-Konfiguration entschlüsselt.</p>
           </section>

@@ -14,7 +14,7 @@ afterEach(async () => {
 });
 
 describe('JellyfinVodService', () => {
-  it('schreibt eine eigene Bibliothek mit STRM-Dateien und NFO-Metadaten', async () => {
+  it('schreibt Filme und Serien in getrennte Oberordner mit STRM- und NFO-Dateien', async () => {
     const dataDir = await mkdtemp(path.join(tmpdir(), 'tvproxy-vod-'));
     directories.push(dataDir);
     const catalog: VodCatalog = {
@@ -22,14 +22,14 @@ describe('JellyfinVodService', () => {
       fetchedAt: new Date().toISOString(),
       categories: [
         {
-          id: 'filme',
-          title: 'Filme',
+          id: 'action',
+          title: 'Action',
           items: [
             {
               id: 'movie-1',
               title: 'Ein Film',
               mediaType: 'movie',
-              category: 'Filme',
+              category: 'Action',
               description: 'Plot',
               year: 2024,
               durationSec: 5400,
@@ -38,14 +38,22 @@ describe('JellyfinVodService', () => {
           ],
         },
         {
-          id: 'serien',
-          title: 'Serien',
+          id: 'drama',
+          title: 'Drama',
           items: [
+            {
+              id: 'series-1',
+              title: 'Eine Serie',
+              mediaType: 'series',
+              category: 'Drama',
+              seriesTitle: 'Eine Serie',
+              season: 1,
+            },
             {
               id: 'episode-1',
               title: 'Pilot',
               mediaType: 'episode',
-              category: 'Serien',
+              category: 'Drama',
               seriesTitle: 'Eine Serie',
               season: 1,
               episode: 1,
@@ -71,5 +79,6 @@ describe('JellyfinVodService', () => {
     expect(await readFile(episodePath, 'utf8')).toBe('http://localhost:8300/stream/vod/episode-1\n');
     expect(await readFile(moviePath.replace(/\.strm$/, '.nfo'), 'utf8')).toContain('<title>Ein Film</title>');
     expect(await readFile(episodePath.replace(/\.strm$/, '.nfo'), 'utf8')).toContain('<episodedetails>');
+    expect(await readFile(path.join(dataDir, 'jellyfin', 'Magenta Mediathek', 'Serien', 'Eine Serie', 'tvshow.nfo'), 'utf8')).toContain('<tvshow>');
   });
 });

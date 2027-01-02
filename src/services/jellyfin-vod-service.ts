@@ -80,7 +80,10 @@ export class JellyfinVodService {
     if (!adapter) throw new AppError('SOURCE_NOT_MAGENTA', 'Die Mediathek ist nur mit der MagentaTV-Quelle verfügbar.', 400);
     const catalog = await adapter.fetchVodCatalog();
     const root = this.libraryPath;
-    await ensureDir(root);
+    await Promise.all([
+      ensureDir(path.join(root, 'Filme')),
+      ensureDir(path.join(root, 'Serien')),
+    ]);
     const base = normalizeBaseUrl(baseUrl);
     const usedNames = new Map<string, number>();
     let fileCount = 0;
@@ -101,24 +104,24 @@ export class JellyfinVodService {
 
     const writeItem = async (item: VodItem, categoryTitle: string): Promise<void> => {
       if (item.mediaType === 'series') return;
-      const categoryDir = path.join(root, safeSegment(categoryTitle));
-      if (item.mediaType === 'episode') {
-        const seriesDir = path.join(categoryDir, safeSegment(item.seriesTitle || item.category, 'Serie'));
+      const isSeries = item.mediaType === 'episode';
+      const targetRoot = path.join(root, isSeries ? 'Serien' : 'Filme');
+      if (isSeries) {
+        const seriesDir = path.join(targetRoot, safeSegment(item.seriesTitle || item.category, 'Serie'));
         const seasonDir = path.join(seriesDir, `Staffel ${item.season ?? 1}`);
         await ensureDir(seasonDir);
         await writeStrm(path.join(seasonDir, `${safeSegment(item.title, 'Episode')}.strm`), item);
       } else {
-        await ensureDir(categoryDir);
-        await writeStrm(path.join(categoryDir, `${safeSegment(item.title, 'Film')}.strm`), item);
+        await ensureDir(targetRoot);
+        await writeStrm(path.join(targetRoot, `${safeSegment(item.title, 'Film')}.strm`), item);
       }
       exportedCategories.add(categoryTitle);
     };
 
     for (const category of catalog.categories) {
-      const categoryDir = path.join(root, safeSegment(category.title));
       for (const item of category.items) {
         if (item.mediaType === 'series') {
-          const seriesDir = path.join(categoryDir, safeSegment(item.seriesTitle || item.title, 'Serie'));
+          const seriesDir = path.join(root, 'Serien', safeSegment(item.seriesTitle || item.title, 'Serie'));
           await ensureDir(seriesDir);
           await writeFileAtomic(path.join(seriesDir, 'tvshow.nfo'), seriesNfo(item));
           const expanded = typeof adapter.fetchVodDetails === 'function'
