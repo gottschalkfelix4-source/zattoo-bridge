@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { once } from 'node:events';
-import { DashManifestProxy, rewriteDashManifest } from '../src/streaming/dash-manifest.js';
+import { DashManifestProxy, rewriteDashManifest, type DashRewriteState } from '../src/streaming/dash-manifest.js';
 import { Logger } from '../src/util/logger.js';
 
 const servers: http.Server[] = [];
@@ -40,8 +40,10 @@ describe('rewriteDashManifest', () => {
     const ast = new Date(now - 10_000).toISOString();
     const xml = liveMpd({ availabilityStartTime: ast });
     const rewritten = rewriteDashManifest(xml, 'https://cdn.example/live/manifest.mpd', now);
-    // 10 s Ziel-Fenster bei 2-s-Segmenten = 5 Segmente, ein Segment Sicherheitsabstand zum Live-Rand.
-    expect(rewritten).toContain('<SegmentTimeline><S t="0" d="2000000" r="4"/></SegmentTimeline>');
+    // 8 s Ziel-Fenster bei 2-s-Segmenten = 4 Segmente, ein Segment Sicherheitsabstand zum Live-Rand.
+    // Live-Rand Segment 5 → verankertes Fenster 2..5.
+    expect(rewritten).toContain('startNumber="2"');
+    expect(rewritten).toContain('<SegmentTimeline><S t="2000000" d="2000000" r="3"/></SegmentTimeline>');
     expect(rewritten).not.toMatch(/<SegmentTemplate[^>]*\sduration=/);
     expect(rewritten).toContain('minimumUpdatePeriod="PT1S"');
     expect(rewritten).toContain('media="https://cdn.example/live/media/chunk-$RepresentationID$-$Number%05d$.m4s"');
@@ -49,14 +51,18 @@ describe('rewriteDashManifest', () => {
     expect(rewritten).toContain('<BaseURL>https://cdn.example/live/media/</BaseURL>');
   });
 
-  it('lässt das kleine Live-Fenster mit der Zeit gleiten', () => {
+  it('verankert das Timeline-Fenster pro Stream und lässt es nur wachsen', () => {
     const now = 1_800_000_000_000;
     const ast = new Date(now - 10_000).toISOString();
     const xml = liveMpd({ availabilityStartTime: ast });
-    const later = rewriteDashManifest(xml, 'https://cdn.example/live/manifest.mpd', now + 20_000);
-    // Nach 30 s: Live-Rand Segment 15 (mit 1 Segment Abstand), Fenster 11..15
-    expect(later).toContain('startNumber="11"');
-    expect(later).toContain('<SegmentTimeline><S t="20000000" d="2000000" r="4"/></SegmentTimeline>');
+    const state: DashRewriteState = { templates: {} };
+    const first = rewriteDashManifest(xml, 'https://cdn.example/live/manifest.mpd', now, state);
+    expect(first).toContain('startNumber="2"');
+    expect(first).toContain('<SegmentTimeline><S t="2000000" d="2000000" r="3"/></SegmentTimeline>');
+    // 10 s später: gleiche Verankerung (Segment 2, t=2 s), aber Fenster bis Segment 10 gewachsen.
+    const second = rewriteDashManifest(xml, 'https://cdn.example/live/manifest.mpd', now + 10_000, state);
+    expect(second).toContain('startNumber="2"');
+    expect(second).toContain('<SegmentTimeline><S t="2000000" d="2000000" r="8"/></SegmentTimeline>');
   });
 
   it('normalisiert bestehende SegmentTimelines auf das kleine Live-Fenster', () => {
@@ -64,9 +70,9 @@ describe('rewriteDashManifest', () => {
     const ast = new Date(now - 10_000).toISOString();
     const xml = liveMpd({ availabilityStartTime: ast, withoutTimeline: false });
     const rewritten = rewriteDashManifest(xml, 'https://cdn.example/live/manifest.mpd', now);
-    // 10 Segmente vorhanden → letzte 5 Segmente (6..10) mit angepasster startNumber
-    expect(rewritten).toContain('startNumber="6"');
-    expect(rewritten).toContain('<SegmentTimeline><S t="10000000" d="2000000" r="4"/></SegmentTimeline>');
+    // 10 Segmente vorhanden → letzte 4 Segmente (7..10), S t = 6 * 2 s
+    expect(rewritten).toContain('startNumber="7"');
+    expect(rewritten).toContain('<SegmentTimeline><S t="12000000" d="2000000" r="3"/></SegmentTimeline>');
     expect(rewritten).toContain('media="https://cdn.example/live/media/chunk-$RepresentationID$-$Number%05d$.m4s"');
   });
 

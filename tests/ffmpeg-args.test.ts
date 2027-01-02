@@ -58,7 +58,7 @@ describe('buildFfmpegArgs', () => {
     expect(dashArgs).not.toContain('-seg_max_retry');
     // DASH exakt wie im bewährten alten Image: keine zusätzlichen Mux-/Reconnect-Optionen.
     expect(dashArgs).toEqual([
-      '-hide_banner', '-loglevel', 'warning', '-nostdin', '-fflags', '+genpts',
+      '-hide_banner', '-loglevel', 'warning', '-nostdin', '-fflags', '+genpts', '-re',
       '-analyzeduration', '3000000', '-probesize', '3000000',
       '-i', 'https://cdn.example/master.mpd',
       '-map', '0:v:0?', '-map', '0:a:0?', '-c', 'copy',

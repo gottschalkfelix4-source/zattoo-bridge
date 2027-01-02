@@ -208,7 +208,7 @@ describe('Streamtest, Metriken, Protokoll-Download', () => {
     expect(stats.system.platform).toBeTypeOf('string');
     expect(stats.system.hostUptimeSeconds).toBeGreaterThan(0);
     expect(stats.system.cpuPercent).toBeTypeOf('number');
-    expect(stats.dashProxy).toMatchObject({ active: true });
+    expect(stats.dashProxy).toMatchObject({ active: false, entries: [] });
   });
 
   it('liefert Prometheus-Metriken', async () => {

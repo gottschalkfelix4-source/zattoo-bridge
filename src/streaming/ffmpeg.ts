@@ -47,6 +47,11 @@ export function buildFfmpegArgs(stream: ResolvedStream, options: FfmpegStartOpti
   const referer = stream.headers.Referer ?? stream.headers.referer;
   if (referer && !/[\r\n]/.test(referer)) headerLines.unshift(`Referer: ${referer}`);
   if (headerLines.length > 0) args.push('-headers', `${headerLines.join('\r\n')}\r\n`);
+  // Eingabe in Echtzeit lesen: Der DASH-Proxy liefert ein fest verankertes,
+  // nur wachsendes Timeline-Fenster; mit -re bleibt FFmpeg dauerhaft hinter dem
+  // Live-Rand und fordert kein Segment mehrfach an (keine Loops/Duplikate,
+  // gleichmäßige Ausgabe statt Backlog-Bursts).
+  args.push('-re');
   if (stream.decryptionKeys && stream.decryptionKeys.length > 0) {
     const keyDict = stream.decryptionKeys.map((entry) => `${entry.kid}=${entry.key}`).join(':');
     if (stream.streamType === 'hls7_fairplay') {
