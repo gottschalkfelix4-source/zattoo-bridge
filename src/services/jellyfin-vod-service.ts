@@ -79,8 +79,12 @@ export class JellyfinVodService {
 
   private async cleanupLibrary(expectedFiles: Set<string>): Promise<number> {
     const root = this.libraryPath;
+    const preservedDirectories = new Set([
+      path.resolve(path.join(root, 'Filme')),
+      path.resolve(path.join(root, 'Serien')),
+    ]);
     let removed = 0;
-    const clean = async (directory: string, isTopLevel: boolean): Promise<void> => {
+    const clean = async (directory: string, isRoot = false): Promise<void> => {
       let entries;
       try {
         entries = await readdir(directory, { withFileTypes: true });
@@ -91,7 +95,7 @@ export class JellyfinVodService {
       for (const entry of entries) {
         const entryPath = path.join(directory, entry.name);
         if (entry.isDirectory()) {
-          await clean(entryPath, false);
+          await clean(entryPath);
           continue;
         }
         if (!/\.(strm|nfo)$/i.test(entry.name)) continue;
@@ -99,13 +103,14 @@ export class JellyfinVodService {
         await rm(entryPath, { force: true });
         removed += 1;
       }
-      if (!isTopLevel) {
-        // Leere Staffel-/Serienordner werden nach dem Entfernen veralteter Dateien aufgeräumt.
+      if (!isRoot && !preservedDirectories.has(path.resolve(directory))) {
+        // Leere Staffel-, Serien- und alte Kategorieordner werden aufgeräumt.
         await rmdir(directory).catch(() => undefined);
       }
     };
-    await clean(path.join(root, 'Filme'), true);
-    await clean(path.join(root, 'Serien'), true);
+    // Auch Ordner aus dem früheren Layout (Kategorien direkt unter dem Exportroot)
+    // werden bereinigt, nicht nur die neuen Oberordner Filme und Serien.
+    await clean(root, true);
     return removed;
   }
 

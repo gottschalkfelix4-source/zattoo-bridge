@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -112,7 +112,14 @@ describe('JellyfinVodService', () => {
       getAdapter: () => adapter,
       logger: new Logger(20, 'error'),
     });
+    const root = path.join(dataDir, 'jellyfin', 'Magenta Mediathek');
     await service.exportLibrary('http://localhost:8300');
+
+    // Dateien aus dem früheren Kategorie-Layout müssen ebenfalls bereinigt werden.
+    const legacyDir = path.join(root, 'Legacy Kategorie');
+    await mkdir(legacyDir, { recursive: true });
+    await writeFile(path.join(legacyDir, 'Veralteter Film.strm'), 'http://localhost:8300/stream/vod/legacy\n');
+    await writeFile(path.join(legacyDir, 'Veralteter Film.nfo'), '<movie />\n');
 
     // Die Serie bleibt, aber ihre Episode verschwindet. Die alte Serie wird ganz entfernt.
     currentCatalog = catalog([
@@ -121,8 +128,7 @@ describe('JellyfinVodService', () => {
       series('keep-series', 'Bleibende Serie'),
     ]);
     const result = await service.exportLibrary('http://localhost:8300');
-    const root = path.join(dataDir, 'jellyfin', 'Magenta Mediathek');
-    expect(result).toMatchObject({ fileCount: 2, itemCount: 2, removedFiles: 7 });
+    expect(result).toMatchObject({ fileCount: 2, itemCount: 2, removedFiles: 9 });
     expect(existsSync(path.join(root, 'Filme', 'Entfernter Film.strm'))).toBe(false);
     expect(existsSync(path.join(root, 'Filme', 'Entfernter Film.nfo'))).toBe(false);
     expect(existsSync(path.join(root, 'Filme', 'Neuer Film.strm'))).toBe(true);
@@ -130,6 +136,7 @@ describe('JellyfinVodService', () => {
     expect(existsSync(path.join(root, 'Serien', 'Bleibende Serie', 'Staffel 1'))).toBe(false);
     expect(existsSync(path.join(root, 'Serien', 'Bleibende Serie', 'tvshow.nfo'))).toBe(true);
     expect(existsSync(path.join(root, 'Serien', 'Alte Serie'))).toBe(false);
+    expect(existsSync(legacyDir)).toBe(false);
   });
 
   it('löscht bei einem fehlgeschlagenen Katalogabruf keine vorhandenen Exportdateien', async () => {
