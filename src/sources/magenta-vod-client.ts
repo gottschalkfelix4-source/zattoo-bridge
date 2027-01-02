@@ -218,17 +218,18 @@ function assetFromRecord(record: JsonObject, category: string): VodItem | null {
   const episode = firstNumber(record, ['assetOrdinal', 'episodeNumber', 'episode']);
   const year = firstNumber(record, ['year', 'releaseYear', 'productionYear', 'yearOfProduction']);
   const thumbnailUrl = imageUrl(record);
+  const mediaType = assetMediaType(record, id);
   return {
     id,
     title,
-    mediaType: assetMediaType(record, id),
+    mediaType,
     category,
     ...(firstString(record, ['description', 'longDescription', 'teaser']) ? { description: firstString(record, ['description', 'longDescription', 'teaser'])! } : {}),
     ...(thumbnailUrl ? { thumbnailUrl } : {}),
     ...(year !== undefined ? { year } : {}),
     ...(firstString(record, ['seriesTitle', 'showTitle']) ? { seriesTitle: firstString(record, ['seriesTitle', 'showTitle'])! } : {}),
     ...(season !== undefined ? { season } : {}),
-    ...(episode !== undefined ? { episode } : {}),
+    ...(episode !== undefined && mediaType === 'episode' ? { episode } : {}),
     ...(runtimeSeconds !== undefined ? { durationSec: runtimeSeconds } : runtimeMinutes !== undefined ? { durationSec: runtimeMinutes * 60 } : {}),
     ...(detailsUrl ? { detailsUrl } : {}),
     ...(playerUrl ? { playerUrl } : {}),
@@ -426,7 +427,7 @@ function playerRepresentations(payload: unknown): PlayerRepresentation[] {
   for (const representation of feature.representations) {
     if (!isObject(representation)) continue;
     const type = firstString(representation, ['type'])?.toLowerCase() ?? '';
-    if (!type.includes('mpegdash') && !type.includes('dash')) continue;
+    if (!type.includes('mpegdash') && !type.includes('mpeg-dash')) continue;
     if (!Array.isArray(representation.contentPackages)) continue;
     for (const packageEntry of representation.contentPackages) {
       if (!isObject(packageEntry)) continue;
