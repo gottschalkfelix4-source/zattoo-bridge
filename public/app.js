@@ -223,7 +223,7 @@
       gate.id = 'auth-gate';
       gate.className = 'auth-gate';
       gate.innerHTML = `<form class="auth-card" id="auth-form">
-        <p class="eyebrow">Zugriffsschutz</p>
+
         <h2>API-Token eingeben</h2>
         <p class="field-hint">Für diese Instanz ist <strong>TVPROXY_API_TOKEN</strong> gesetzt. Das Token wird nur lokal in diesem Browser gespeichert.</p>
         <input class="input" id="auth-token-input" type="password" autocomplete="off" spellcheck="false" placeholder="API-Token" required>
@@ -334,8 +334,7 @@
         const area = document.createElement('textarea');
         area.value = text;
         area.setAttribute('readonly', '');
-        area.style.position = 'fixed';
-        area.style.opacity = '0';
+        area.className = 'copy-fallback';
         document.body.appendChild(area);
         area.select();
         document.execCommand('copy');
@@ -598,14 +597,14 @@
         <div class="content-grid overview-grid">
           <section class="panel">
             <div class="panel-head">
-              <div><p class="eyebrow">Live</p><h2>Jetzt im TV</h2></div>
-              <span id="ov-now-meta" class="muted" style="font-size:11.5px"></span>
+              <div><h2>Jetzt im TV</h2></div>
+              <span id="ov-now-meta" class="muted meta-text"></span>
             </div>
             <div id="ov-now" class="now-list">${loadingBlock()}</div>
           </section>
           <section class="panel">
             <div class="panel-head">
-              <div><p class="eyebrow">Empfang</p><h2>Tuner</h2></div>
+              <div><h2>Tuner</h2></div>
               <a class="text-link" href="#/hdhomerun">Konfigurieren ${svg('arrow-right')}</a>
             </div>
             <div id="ov-tuners">${loadingBlock()}</div>
@@ -613,11 +612,11 @@
         </div>
         <div class="content-grid two-col">
           <section class="panel">
-            <div class="panel-head"><div><p class="eyebrow">Integration</p><h2>Medienserver verbinden</h2></div><a class="text-link" href="#/hdhomerun">Alle Adressen ${svg('arrow-right')}</a></div>
+            <div class="panel-head"><div><h2>Medienserver verbinden</h2></div><a class="text-link" href="#/hdhomerun">Alle Adressen ${svg('arrow-right')}</a></div>
             <div id="ov-urls" class="url-list">${loadingBlock()}</div>
           </section>
           <section class="panel">
-            <div class="panel-head"><div><p class="eyebrow">Protokoll</p><h2>Aktivität</h2></div><div style="display:flex;gap:6px"><button class="icon-btn" type="button" data-action="logs-download" aria-label="Protokoll herunterladen" title="Protokoll herunterladen">${svg('list')}</button><button class="icon-btn" type="button" data-action="refresh-all" aria-label="Aktivität aktualisieren" title="Aktualisieren">${svg('refresh')}</button></div></div>
+            <div class="panel-head"><div><h2>Aktivität</h2></div><div class="panel-action-group"><button class="icon-btn" type="button" data-action="logs-download" aria-label="Protokoll herunterladen" title="Protokoll herunterladen">${svg('list')}</button><button class="icon-btn" type="button" data-action="refresh-all" aria-label="Aktivität aktualisieren" title="Aktualisieren">${svg('refresh')}</button></div></div>
             <div id="ov-logs" class="log-list">${loadingBlock()}</div>
           </section>
         </div>
@@ -628,9 +627,9 @@
       return `<section class="page-stack">
         <section class="panel intro-panel">
           <div class="intro-copy">
-            <p class="eyebrow">Dein Lineup</p>
+
             <h2>Sender auswählen</h2>
-            <p>Nur Sender, die in deinem Abo freigeschaltet sind und einen abspielbaren Stream-Typ anbieten, können aktiviert werden. HD wird bevorzugt; DRM-geschützte Sender werden in HD per Widevine/FairPlay entschlüsselt und durchgereicht, ansonsten über ihren klaren HLS-/DASH-Stream.</p>
+            <p>Nur verfügbare Sender können aktiviert werden. HD wird bevorzugt; DRM-Streams werden bei Bedarf entschlüsselt.</p>
             <div class="summary-chips" id="channel-summary"></div>
           </div>
           <div class="panel-actions">
@@ -642,7 +641,7 @@
         <section class="panel channel-panel">
           <div class="channel-toolbar" id="channel-toolbar">
             <label class="search-field" for="channel-search">
-              <span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Sender suchen</span>
+              <span class="sr-only">Sender suchen</span>
               ${svg('search')}
               <input class="input" id="channel-search" type="search" autocomplete="off" spellcheck="false" placeholder="Sender, ID oder Gruppe suchen …">
             </label>
@@ -656,6 +655,7 @@
             </div>
             <select class="select" id="channel-group" aria-label="Nach Gruppe filtern"><option value="all">Alle Gruppen</option></select>
           </div>
+          <div class="channel-table-head" aria-hidden="true"><span>Sender</span><span>Status</span><span>Qualität / Aktionen</span></div>
           <div class="list-meta"><span id="channel-count">Sender werden geladen …</span><span id="channel-count-right"></span></div>
           <div id="channel-list" class="channel-list">${loadingBlock('Sender werden geladen …')}</div>
         </section>
@@ -667,23 +667,23 @@
         <div class="content-grid two-col">
           <section class="panel">
             <div class="panel-head">
-              <div><p class="eyebrow">Guide</p><h2>EPG-Status</h2></div>
+              <div><h2>EPG-Status</h2></div>
               <button class="btn btn-sm btn-soft" type="button" data-action="epg-refresh">${svg('refresh')} EPG aktualisieren</button>
             </div>
             <div id="epg-status" class="epg-status">${loadingBlock()}</div>
           </section>
           <section class="panel">
-            <div class="panel-head"><div><p class="eyebrow">XMLTV</p><h2>Programmführer für Medienserver</h2></div></div>
+            <div class="panel-head"><div><h2>Programmführer für Medienserver</h2></div></div>
             <div id="epg-links" class="url-list"></div>
             <p class="hint">Die XMLTV-Datei enthält nur die aktivierten Sender. Die Channel-IDs entsprechen den ${providerName()}-Kennungen und werden auch in der M3U-Playlist verwendet.</p>
           </section>
         </div>
         <section class="panel">
-          <div class="panel-head"><div><p class="eyebrow">Gerade läuft</p><h2>Jetzt im TV</h2></div><span id="epg-now-meta" class="muted" style="font-size:11.5px"></span></div>
+          <div class="panel-head"><div><h2>Jetzt im TV</h2></div><span id="epg-now-meta" class="muted meta-text"></span></div>
           <div id="epg-now" class="epg-now-grid">${loadingBlock()}</div>
         </section>
         <section class="panel">
-          <div class="panel-head"><div><p class="eyebrow">Hinweise</p><h2>So funktioniert der Guide</h2></div></div>
+          <div class="panel-head"><div><h2>So funktioniert der Guide</h2></div></div>
           <div class="info-tiles">
             <article class="info-tile"><div class="info-tile-icon">${svg('clock')}</div><h3>Automatisch in 5-Stunden-Fenstern</h3><p>Der Guide wird regelmäßig im Hintergrund geladen. Fehlgeschlagene Zeitfenster lassen vorhandene Daten unangetastet.</p></article>
             <article class="info-tile"><div class="info-tile-icon">${svg('calendar')}</div><h3>XMLTV mit korrekter Zeitzone</h3><p>Alle Zeiten werden mit dem zur gewählten Zeitzone passenden Sommer- oder Winterzeit-Offset geschrieben.</p></article>
@@ -697,9 +697,9 @@
       return `<section class="page-stack">
         <section class="panel device-hero">
           <div>
-            <p class="eyebrow">HDHomeRun Emulation</p>
-            <h2>Als Netzwerk-Tuner in deinem Medienserver.</h2>
-            <p>Die Bridge meldet sich wie ein HDHomeRun-Empfänger. Dein Medienserver fragt die Senderliste ab und öffnet Streams direkt über die Adresse <strong>auto/v…</strong>. Die Anzahl gleichzeitiger Streams legst du selbst fest.</p>
+
+            <h2>HDHomeRun-Tuner konfigurieren.</h2>
+            <p>Gerätename, Tuner-Anzahl und Endpunkte für den Medienserver.</p>
             <div class="btn-row">
               <a class="btn btn-primary" href="#/channels">${svg('channels')} Sender verwalten</a>
               <a class="btn btn-ghost" href="#/epg">${svg('calendar')} XMLTV öffnen</a>
@@ -720,7 +720,7 @@
         </section>
         <div class="content-grid hdhr-grid">
           <section class="panel">
-            <div class="panel-head"><div><p class="eyebrow">Kapazität</p><h2>Tuner-Anzahl <span id="hdhr-saving-indicator" class="tuner-saving" hidden><span class="spinner" style="width:11px;height:11px"></span> Speichert …</span></h2></div></div>
+            <div class="panel-head"><div><h2>Tuner-Anzahl <span id="hdhr-saving-indicator" class="tuner-saving" hidden><span class="spinner spinner-sm"></span> Speichert …</span></h2></div></div>
             <div class="tuner-stepper">
               <button class="step-btn" type="button" id="hdhr-tuner-dec" data-action="hdhr-tuner-dec" aria-label="Einen Tuner weniger" title="Weniger Tuner">${svg('minus')}</button>
               <div class="tuner-big"><strong id="hdhr-tuner-value">–</strong><span>gleichzeitige Streams</span></div>
@@ -731,7 +731,7 @@
             <p class="hint">Jeder gleichzeitige Stream – ob Live-TV oder Aufnahme – belegt einen Tuner. Die Zahl wird an den Medienserver gemeldet und hier durchgesetzt. Laufende Streams werden bei einer Verringerung nicht getrennt.</p>
           </section>
           <section class="panel">
-            <div class="panel-head"><div><p class="eyebrow">Identität</p><h2>Gerätename</h2></div></div>
+            <div class="panel-head"><div><h2>Gerätename</h2></div></div>
             <form id="hdhr-name-form" class="form-inline" novalidate>
               <div class="form-row">
                 <label for="hdhr-name-input">Anzeigename im Medienserver</label>
@@ -747,17 +747,17 @@
         </div>
         <div class="content-grid two-col">
           <section class="panel">
-            <div class="panel-head"><div><p class="eyebrow">Adressen</p><h2>Für den Medienserver</h2></div></div>
+            <div class="panel-head"><div><h2>Für den Medienserver</h2></div></div>
             <div id="hdhr-urls" class="url-list"></div>
             <p class="hint">Trage die Geräteadresse in deinem Medienserver als HDHomeRun-Gerät ein. Für den Programmführer verwendest du die XMLTV-Adresse.</p>
           </section>
           <section class="panel">
-            <div class="panel-head"><div><p class="eyebrow">Live</p><h2>Aktive Tuner</h2></div><a class="text-link" href="#/overview">Übersicht ${svg('arrow-right')}</a></div>
+            <div class="panel-head"><div><h2>Aktive Tuner</h2></div><a class="text-link" href="#/overview">Übersicht ${svg('arrow-right')}</a></div>
             <div id="hdhr-tuners">${loadingBlock()}</div>
           </section>
         </div>
         <section class="panel">
-          <div class="panel-head"><div><p class="eyebrow">Einrichtung</p><h2>In wenigen Schritten verbunden</h2></div></div>
+          <div class="panel-head"><div><h2>Medienserver einrichten</h2></div></div>
           <div class="setup-steps">
             <article class="setup-step"><div class="setup-step-head"><span class="setup-num">01</span><h3>Jellyfin</h3></div><p>Dashboard → Live TV → Tuner-Geräte → Hinzufügen → HDHomeRun. Als Adresse die Geräteadresse eintragen. Den EPG unter Live TV → Programmführer als XMLTV mit der XMLTV-Adresse hinzufügen.</p></article>
             <article class="setup-step"><div class="setup-step-head"><span class="setup-num">02</span><h3>Plex</h3></div><p>Einstellungen → Live TV &amp; DVR → Gerät einrichten → HDHomeRun. IP-Adresse und Port eingeben; die Tuner-Anzahl wird automatisch übernommen. XMLTV kann je nach Plex-Version als Guide-Quelle gewählt werden.</p></article>
@@ -772,28 +772,28 @@
         <div id="stats-cards" class="stats-grid stats-grid-wide">${loadingBlock()}</div>
         <section class="panel">
           <div class="panel-head">
-            <div><p class="eyebrow">Durchsatz</p><h2>Bandbreite &amp; aktive Tuner</h2></div>
-            <span id="stats-throughput-meta" class="muted" style="font-size:11.5px"></span>
+            <div><h2>Bandbreite &amp; aktive Tuner</h2></div>
+            <span id="stats-throughput-meta" class="muted meta-text"></span>
           </div>
           <div id="stats-throughput" class="stats-chart">${loadingBlock()}</div>
         </section>
         <div class="content-grid two-col">
           <section class="panel">
-            <div class="panel-head"><div><p class="eyebrow">Sender</p><h2>Top-Sender</h2></div></div>
+            <div class="panel-head"><div><h2>Top-Sender</h2></div></div>
             <div id="stats-top-channels">${loadingBlock()}</div>
           </section>
           <section class="panel">
-            <div class="panel-head"><div><p class="eyebrow">Verlauf</p><h2>Letzte 14 Tage</h2></div></div>
+            <div class="panel-head"><div><h2>Letzte 14 Tage</h2></div></div>
             <div id="stats-daily">${loadingBlock()}</div>
           </section>
         </div>
         <div class="content-grid two-col">
           <section class="panel">
-            <div class="panel-head"><div><p class="eyebrow">System</p><h2>Instanz &amp; Quelle</h2></div></div>
+            <div class="panel-head"><div><h2>Instanz &amp; Quelle</h2></div></div>
             <div id="stats-system">${loadingBlock()}</div>
           </section>
           <section class="panel">
-            <div class="panel-head"><div><p class="eyebrow">Protokoll</p><h2>Meldungen &amp; Probleme</h2></div></div>
+            <div class="panel-head"><div><h2>Meldungen &amp; Probleme</h2></div></div>
             <div id="stats-logs">${loadingBlock()}</div>
           </section>
         </div>
@@ -805,10 +805,10 @@
         <div class="content-grid settings-top-grid">
           <section class="panel" id="account-panel">
             <div class="panel-head">
-              <div><p class="eyebrow">Zugang</p><h2>${providerName()}-Konto</h2></div>
+              <div><h2>${providerName()}-Konto</h2></div>
               <span id="account-pill" class="status-pill"></span>
             </div>
-            <div class="form-row" style="margin-bottom:12px">
+            <div class="form-row source-select-row">
               <label for="setting-source">Quelle</label>
               <select class="select" id="setting-source">
                 <option value="zattoo">Zattoo</option>
@@ -823,13 +823,13 @@
             <div id="account-form-block">
               <div id="account-state" class="account-state"></div>
               <div id="magenta-device-login" hidden>
-                <p class="field-hint" style="margin-top:0">Melde dich im neuen Fenster bei Telekom an und bestätige dort den angezeigten Gerätecode. Die Bridge speichert kein Passwort.</p>
+                <p class="field-hint no-margin">Melde dich im neuen Fenster bei Telekom an und bestätige dort den angezeigten Gerätecode. Die Bridge speichert kein Passwort.</p>
                 <div id="magenta-device-idle">
                   <button class="btn btn-primary" type="button" id="magenta-device-start" data-action="magenta-device-start">${svg('shield')} Mit Telekom-Gerätecode anmelden</button>
                 </div>
                 <div id="magenta-device-pending" hidden>
                   <span class="form-label">Login-Code</span>
-                  <div id="magenta-device-code" style="font-size:30px;font-weight:700;letter-spacing:.22em;margin:8px 0 12px">--------</div>
+                  <div id="magenta-device-code" class="device-code">--------</div>
                   <p class="field-hint">Öffne <strong>telekom.de/tv-login</strong>, melde dich mit deinem Telekom-Konto an und bestätige den Code – oder nutze den Button unten.</p>
                   <div class="account-actions">
                     <a class="btn btn-primary" id="magenta-device-open" href="https://telekom.de/tv-login" target="_blank" rel="noopener">Bei Telekom anmelden ${svg('arrow-right')}</a>
@@ -849,7 +849,7 @@
                   <div class="form-row"><label for="zattoo-password">Passwort</label><input class="input" id="zattoo-password" name="password" type="password" autocomplete="current-password" placeholder="Passwort eingeben" required></div>
                   <div class="form-row" id="zattoo-otp-row" hidden><label for="zattoo-otp">Bestätigungscode (SMS)</label><input class="input" id="zattoo-otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" spellcheck="false" placeholder="Code aus der SMS eingeben"><p class="field-hint">Nur ausfüllen, wenn Telekom nach dem Absenden einen Code per SMS schickt. Der Code wird nicht gespeichert. Bei „Gesperrte Merkmale“ bitte bis zu 24 Stunden warten.</p></div>
                 </div>
-                <p class="field-hint" id="zattoo-hint" style="margin-top:10px">Das Passwort wird nie an den Browser zurückgegeben und verschlüsselt auf diesem Gerät gespeichert.</p>
+                <p class="field-hint account-form-note" id="zattoo-hint">Das Passwort wird nie an den Browser zurückgegeben und verschlüsselt auf diesem Gerät gespeichert.</p>
                 <div class="account-actions">
                   <button class="btn btn-primary" type="submit" id="zattoo-submit">${svg('shield')} Anmelden &amp; speichern</button>
                   <button class="btn btn-ghost" type="button" id="account-test-btn" data-action="connection-test">${svg('refresh')} Verbindung testen</button>
@@ -859,7 +859,7 @@
             </div>
           </section>
           <section class="panel security-card">
-            <div class="security-heading"><div class="security-icon">${svg('shield')}</div><div><p class="eyebrow">Lokal &amp; transparent</p><h2>Deine Daten bleiben bei dir</h2></div></div>
+            <div class="security-heading"><div class="security-icon">${svg('shield')}</div><div><h2>Lokale Daten und Zugang</h2></div></div>
             <ul class="check-list">
               <li>${svg('check')}<span>Zugangsdaten werden lokal mit AES-256-GCM verschlüsselt gespeichert. Der Schlüssel liegt in <strong>data/master.key</strong> oder kommt aus <strong>TVPROXY_MASTER_KEY</strong>.</span></li>
               <li>${svg('check')}<span>Passwort, Cookies und signierte Stream-URLs werden nie an den Browser oder an Medienserver weitergegeben.</span></li>
@@ -872,9 +872,9 @@
         <form id="settings-form" class="settings-form" novalidate>
           <div class="content-grid two-col">
             <section class="panel">
-              <div class="panel-head"><div><p class="eyebrow">Qualität</p><h2>Bild &amp; Guide</h2></div></div>
+              <div class="panel-head"><div><h2>Bild &amp; Guide</h2></div></div>
               <span class="form-label">Bevorzugte Bildqualität</span>
-              <div class="quality-options" style="margin-top:9px">
+              <div class="quality-options">
                 <label class="quality-option"><input type="radio" name="qualityPreference" value="hd"><span><strong>HD bevorzugen</strong><span>Nutzt den besten HD-Stream. DRM-geschützte Sender werden per Widevine bzw. bei Widevine-DRM-Limit per 1080p-FairPlay-HLS entschlüsselt; ohne CDM oder DRM-Stream wird der klare Stream bzw. SD als Fallback genutzt.</span></span></label>
                 <label class="quality-option"><input type="radio" name="qualityPreference" value="sd"><span><strong>SD bevorzugen</strong><span>Spart Bandbreite. HD wird nur genutzt, wenn kein SD-Stream verfügbar ist.</span></span></label>
                 <label class="quality-option"><input type="radio" name="qualityPreference" value="best"><span><strong>Beste verfügbare Qualität</strong><span>Wählt die höchste Qualität – auch UHD, sofern ${providerName()} einen klaren Stream-Typ dafür anbietet.</span></span></label>
@@ -886,7 +886,7 @@
               </div>
             </section>
             <section class="panel">
-              <div class="panel-head"><div><p class="eyebrow">Automatik</p><h2>Aktualisierung &amp; Zeitzone</h2></div></div>
+              <div class="panel-head"><div><h2>Aktualisierung &amp; Zeitzone</h2></div></div>
               <div class="form-grid">
                 <div class="form-row"><label for="setting-channel-refresh">Senderliste (Minuten)</label><input class="input" id="setting-channel-refresh" name="channelRefreshMinutes" type="number" min="5" max="1440" step="1" required><p class="field-hint">Abstand zwischen automatischen Abrufen.</p></div>
                 <div class="form-row"><label for="setting-epg-refresh">EPG (Minuten)</label><input class="input" id="setting-epg-refresh" name="epgRefreshMinutes" type="number" min="10" max="1440" step="1" required><p class="field-hint">Wie oft der Programmführer erneuert wird.</p></div>
@@ -898,7 +898,7 @@
             </section>
           </div>
           <section class="panel">
-            <div class="panel-head"><div><p class="eyebrow">Erweitert</p><h2>FFmpeg, Provider &amp; Adressen</h2></div></div>
+            <div class="panel-head"><div><h2>FFmpeg, Provider &amp; Adressen</h2></div></div>
             <div class="form-grid-3">
               <div class="form-row"><label for="setting-ffmpeg">FFmpeg-Pfad</label><input class="input" id="setting-ffmpeg" name="ffmpegPath" type="text" autocomplete="off" spellcheck="false" required><p class="field-hint" id="ffmpeg-status">FFmpeg-Status wird geprüft …</p></div>
               <div class="form-row" id="provider-url-row"><label for="setting-provider">Zattoo-Provider-URL</label><input class="input" id="setting-provider" name="providerUrl" type="url" autocomplete="off" spellcheck="false" required><p class="field-hint">Standard: <strong>https://zattoo.com</strong>. Nur für Whitelabel-Anbieter ändern.</p></div>
@@ -912,10 +912,10 @@
         </form>
 
         <section class="panel">
-          <div class="panel-head"><div><p class="eyebrow">Wartung</p><h2>Sicherung &amp; Protokoll</h2></div></div>
+          <div class="panel-head"><div><h2>Sicherung &amp; Protokoll</h2></div></div>
           <div class="settings-tools-row">
             <button class="btn btn-sm btn-soft" type="button" data-action="backup-export">${svg('shield')} Sicherung exportieren</button>
-            <label class="btn btn-sm btn-ghost" style="cursor:pointer">${svg('refresh')} Sicherung importieren<input type="file" id="backup-import-input" accept="application/json,.json" hidden></label>
+            <label class="btn btn-sm btn-ghost file-button">${svg('refresh')} Sicherung importieren<input type="file" id="backup-import-input" accept="application/json,.json" hidden></label>
             <button class="btn btn-sm btn-ghost" type="button" data-action="logs-download">${svg('list')} Protokoll herunterladen</button>
           </div>
           <p class="field-hint">Sicherungen enthalten Einstellungen, Senderauswahl, Qualitäts-Overrides und Gerätekennung – keine Zugangsdaten, Sitzungen oder Stream-Schlüssel.</p>
@@ -1326,7 +1326,7 @@
           <h3>${escapeHtml(item.title)}</h3>
           ${item.subtitle ? `<p>${escapeHtml(item.subtitle)}</p>` : ''}
           ${item.description ? `<p class="epg-desc">${escapeHtml(item.description)}</p>` : ''}
-          <div class="progress" aria-hidden="true"><span style="width:${percent.toFixed(1)}%"></span></div>
+          <progress class="progress" value="${percent.toFixed(1)}" max="100" aria-hidden="true"></progress>
         </article>`;
       }
       return `<article class="now-item">
@@ -1335,7 +1335,7 @@
           <div class="now-channel"><span class="channel-chip">${item.channelNumber !== null ? escapeHtml(item.channelNumber) : '–'}</span><span class="channel-name-small">${escapeHtml(item.channelName)}</span></div>
           <h3>${escapeHtml(item.title)}</h3>
           ${item.subtitle ? `<p>${escapeHtml(item.subtitle)}</p>` : ''}
-          <div class="progress" aria-hidden="true"><span style="width:${percent.toFixed(1)}%"></span></div>
+          <progress class="progress" value="${percent.toFixed(1)}" max="100" aria-hidden="true"></progress>
         </div>
       </article>`;
     }).join('');
@@ -1351,7 +1351,7 @@
     const hero = document.getElementById('ov-hero');
     if (!hero) return;
     if (!status) {
-      setHtmlCached(hero, `<section class="hero-card"><div class="hero-copy"><span class="hero-kicker">${svg('signal')} Verbinde …</span><h2>${providerName()} Bridge wird vorbereitet.</h2><p>Status, Sender und EPG werden geladen. Das dauert einen kurzen Moment.</p></div></section>`);
+      setHtmlCached(hero, `<section class="dashboard-status"><div class="dashboard-status-copy"><span class="dashboard-status-kicker">${svg('signal')} Verbinde …</span><h2>Status wird geladen.</h2><p>Sender, EPG und Tuner werden aktualisiert.</p></div></section>`);
       setHtmlCached(document.getElementById('ov-stats'), '', '');
       setHtmlCached(document.getElementById('ov-now'), loadingBlock(), 'loading');
       setHtmlCached(document.getElementById('ov-tuners'), loadingBlock(), 'loading');
@@ -1369,7 +1369,7 @@
     if (connected) {
       const kickerClass = demo ? 'is-warning' : '';
       const kicker = demo ? 'Demo-Modus aktiv' : 'Bereit für deinen Medienserver';
-      const title = demo ? 'Demo-Lineup. <span class="accent-text">Als HDHomeRun-Tuner.</span>' : `Dein ${providerName()}-Abo. <span class="accent-text">Als HDHomeRun-Tuner.</span>`;
+      const title = demo ? 'Demo-Lineup ist bereit.' : `${providerName()}-Bridge ist verbunden.`;
       let text;
       if (demo) {
         text = channels.enabled > 0
@@ -1381,17 +1381,17 @@
         text = `Die Verbindung zu ${providerName()} steht. Aktualisiere die Senderliste, um dein Lineup zusammenzustellen.`;
       }
       const epgBusy = epg.refreshing || state.epgLocalBusy;
-      setHtmlCached(hero, `<section class="hero-card">
-        <div class="hero-copy">
-          <span class="hero-kicker ${kickerClass}">${svg('signal')} ${escapeHtml(kicker)}</span>
+      setHtmlCached(hero, `<section class="dashboard-status">
+        <div class="dashboard-status-copy">
+          <span class="dashboard-status-kicker ${kickerClass}">${svg('signal')} ${escapeHtml(kicker)}</span>
           <h2>${title}</h2>
           <p>${escapeHtml(text)}</p>
-          <div class="hero-actions">
+          <div class="dashboard-status-actions">
             <a class="btn btn-primary" href="#/channels">${svg('channels')} Sender verwalten</a>
             <button class="btn btn-ghost" type="button" data-action="epg-refresh" ${epgBusy || channels.enabled === 0 ? 'disabled' : ''}>${epgBusy ? '<span class="spinner"></span> EPG läuft …' : `${svg('calendar')} EPG aktualisieren`}</button>
           </div>
         </div>
-        <div class="hero-visual">
+        <div class="dashboard-status-visual">
           <div class="signal-orb"><strong>${channels.enabled}</strong><span>Sender aktiv</span><small>${channels.hdEnabled} HD · ${status.tuners.total} Tuner</small></div>
         </div>
       </section>`);
@@ -1400,30 +1400,30 @@
       const isConnecting = connection.state === 'connecting';
       const kickerClass = isError ? 'is-error' : isConnecting ? 'is-warning' : '';
       const kicker = isError ? 'Verbindung benötigt Aufmerksamkeit' : isConnecting ? 'Anmeldung läuft' : 'Einrichtung';
-      const title = isError ? `${providerName()}-Verbindung prüfen.` : isConnecting ? `Anmeldung bei ${providerName()} läuft.` : `Dein ${providerName()}-Abo. <span class="accent-text">Als HDHomeRun-Tuner.</span>`;
+      const title = isError ? 'Verbindung prüfen.' : isConnecting ? 'Anmeldung läuft.' : `${providerName()}-Konto verbinden.`;
       const text = isError
         ? connection.message || 'Die Anmeldung ist fehlgeschlagen. Bitte Zugangsdaten und Verbindung prüfen.'
         : isConnecting
           ? `Die ${providerName()}-Sitzung wird aufgebaut. Sender und EPG erscheinen automatisch, sobald die Anmeldung abgeschlossen ist.`
           : `Melde dich mit deinem ${providerName()}-Konto an. Danach stehen deine Sender, der EPG als XMLTV und ein konfigurierbarer HDHomeRun-Empfänger bereit.`;
-      setHtmlCached(hero, `<section class="hero-card">
-        <div class="hero-copy">
-          <span class="hero-kicker ${kickerClass}">${svg(isError ? 'alert' : 'shield')} ${escapeHtml(kicker)}</span>
+      setHtmlCached(hero, `<section class="dashboard-status">
+        <div class="dashboard-status-copy">
+          <span class="dashboard-status-kicker ${kickerClass}">${svg(isError ? 'alert' : 'shield')} ${escapeHtml(kicker)}</span>
           <h2>${title}</h2>
           <p>${escapeHtml(text)}</p>
-          <div class="hero-actions">
+          <div class="dashboard-status-actions">
             <a class="btn btn-primary" href="#/settings">${svg('settings')} ${isError ? 'Zugangsdaten prüfen' : `${providerName()} verbinden`}</a>
             ${isError ? `<button class="btn btn-ghost" type="button" data-action="connection-test">${svg('refresh')} Erneut versuchen</button>` : ''}
           </div>
         </div>
-        <div class="hero-visual"><div class="signal-orb"><strong>${status.tuners.total}</strong><span>Tuner bereit</span><small>HDHomeRun · XMLTV</small></div></div>
+        <div class="dashboard-status-visual"><div class="signal-orb"><strong>${status.tuners.total}</strong><span>Tuner bereit</span><small>HDHomeRun · XMLTV</small></div></div>
       </section>`);
     }
 
     const tunerMiniCount = Math.max(1, status.tuners.total);
     const miniBars = Array.from({ length: Math.min(tunerMiniCount, 16) }, (_, index) => `<span class="${index < status.tuners.active ? 'is-on' : ''}"></span>`).join('');
     const epgMetaText = epg.refreshing
-      ? `<span class="spinner" style="width:11px;height:11px"></span> EPG wird aktualisiert …`
+      ? `<span class="spinner spinner-sm"></span> EPG wird aktualisiert …`
       : epg.fetchedAt
         ? `<strong>${epg.channelCount}</strong> Sender · ${status.settings.epgDays} Tage`
         : 'Noch nicht geladen';
@@ -1531,6 +1531,8 @@
     summary.innerHTML = channelSummaryMarkup(stats, Boolean(state.status?.channels?.lastFetchedAt));
     const toolbar = document.getElementById('channel-toolbar');
     if (toolbar) toolbar.hidden = state.channels.length === 0;
+    const tableHead = document.querySelector('.channel-table-head');
+    if (tableHead) tableHead.hidden = state.channels.length === 0;
     const refresh = document.querySelector('[data-action="channels-refresh"]');
     if (refresh) refresh.disabled = state.channelsBusy || state.status?.connection?.state !== 'connected';
     const allOn = document.querySelector('[data-action="channels-all-on"]');
@@ -1538,8 +1540,7 @@
     const hasEligible = Boolean(stats && stats.eligible > 0);
     if (allOn) allOn.disabled = state.channelsBusy || !hasEligible;
     if (allOff) allOff.disabled = state.channelsBusy || !hasEligible;
-    const refreshIcon = refresh?.querySelector('svg');
-    if (refreshIcon) refreshIcon.style.animation = state.channelsBusy ? 'spin .9s linear infinite' : '';
+    refresh?.classList.toggle('is-spinning', state.channelsBusy);
   }
 
   function populateGroupSelect() {
@@ -1702,7 +1703,7 @@
       html = `<div class="epg-stat-row"><div class="epg-big">${formatNumber(meta.programCount)}<small>Sendungen</small></div><span class="chip ${meta.channelCount >= enabled ? 'is-accent' : ''}"><span class="chip-dot ${meta.channelCount >= enabled ? 'is-connected' : ''}"></span><strong>${meta.channelCount}</strong> von ${enabled} Sendern</span></div>`;
       if (meta.refreshing) {
         const percent = meta.progressTotal > 0 ? Math.round((meta.progressDone / meta.progressTotal) * 100) : 0;
-        html += `<div class="epg-progress"><div class="epg-progress-top"><span>${meta.fetchedAt ? 'Aktualisierung läuft' : 'Erster Import läuft'}</span><span class="mono">${meta.progressDone} / ${meta.progressTotal} · ${percent} %</span></div><div class="progress"><span style="width:${percent}%"></span></div></div>`;
+        html += `<div class="epg-progress"><div class="epg-progress-top"><span>${meta.fetchedAt ? 'Aktualisierung läuft' : 'Erster Import läuft'}</span><span class="mono">${meta.progressDone} / ${meta.progressTotal} · ${percent} %</span></div><progress class="progress" value="${percent}" max="100" aria-hidden="true"></progress></div>`;
       }
       if (meta.fetchedAt) {
         html += `<div class="epg-facts">
@@ -1711,7 +1712,7 @@
           <div class="fact"><span>Zeitzone</span><strong>${escapeHtml(status.settings.timezone)}</strong></div>
           <div class="fact"><span>Abdeckung</span><strong>${coverage} % der aktiven Sender</strong></div>
         </div>
-        <div class="progress" aria-hidden="true"><span style="width:${coverage}%"></span></div>`;
+        <progress class="progress" value="${coverage}" max="100" aria-hidden="true"></progress>`;
       } else if (!meta.refreshing) {
         html += `<div class="notice is-info">${svg('info')}<span>Es sind noch keine EPG-Daten geladen. Starte die Aktualisierung über den Button oben rechts.</span></div>`;
       }
@@ -1765,7 +1766,6 @@
     if (range) {
       if (state.hdhr.tunerPending === null) range.value = String(pending);
       else range.value = String(pending);
-      range.style.setProperty('--range-percent', `${((pending - 1) / 15) * 100}%`);
       range.disabled = saving;
     }
     const dec = document.getElementById('hdhr-tuner-dec');

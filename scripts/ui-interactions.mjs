@@ -165,7 +165,7 @@ try {
 
   // Kopieren-Button und Toast
   await page.goto(`${base}/#/overview`, { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('#ov-hero .hero-card');
+  await page.waitForSelector('#ov-hero .dashboard-status');
   await page.waitForSelector('#ov-urls .copy-btn');
   await page.locator('#ov-urls .copy-btn').first().click();
   await page.waitForFunction(() => [...document.querySelectorAll('.toast')].some((element) => /kopiert/i.test(element.textContent || '')));

@@ -20,7 +20,7 @@ page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
 page.on('requestfailed', (request) => errors.push(`requestfailed: ${request.url()} (${request.failure()?.errorText})`));
 
 await page.goto(base, { waitUntil: 'domcontentloaded' });
-await page.waitForFunction(() => document.querySelector('#ov-hero .hero-card') && document.querySelector('#ov-stats .stat-card'), null, { timeout: 20000 });
+await page.waitForFunction(() => document.querySelector('#ov-hero .dashboard-status') && document.querySelector('#ov-stats .stat-card'), null, { timeout: 20000 });
 await page.waitForTimeout(800);
 
 const routes = ['overview', 'channels', 'epg', 'hdhomerun', 'settings'];
