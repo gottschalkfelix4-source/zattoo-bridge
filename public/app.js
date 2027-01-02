@@ -1032,7 +1032,7 @@
     }
     if (exportResult) {
       exportResult.innerHTML = state.vodExport
-        ? `<span class="status-dot is-connected"></span><div><strong>Export abgeschlossen</strong><p>${escapeHtml(state.vodExport.fileCount)} STRM-Dateien · ${escapeHtml(state.vodExport.categoryCount)} Kategorien · ${escapeHtml(state.vodExport.removedFiles || 0)} entfernt</p><p class="muted">${escapeHtml(state.vodExport.libraryPath)}</p></div>`
+        ? `<span class="status-dot is-connected"></span><div><strong>Export abgeschlossen</strong><p>${escapeHtml(state.vodExport.fileCount)} STRM-Dateien · ${escapeHtml(state.vodExport.categoryCount)} Kategorien · ${escapeHtml(state.vodExport.removedFiles || 0)} entfernt · ${escapeHtml(state.vodExport.skippedItems || 0)} übersprungen</p><p class="muted">${escapeHtml(state.vodExport.libraryPath)}</p></div>`
         : '<span class="status-dot is-unconfigured"></span><div><strong>Noch kein Export</strong><p>Der Katalog wird als separate Jellyfin-Bibliothek geschrieben.</p></div>';
     }
     if (!isMagenta) {
@@ -1131,7 +1131,7 @@
     try {
       const result = await api('/api/vod/jellyfin/export', { method: 'POST', body: {} });
       state.vodExport = result;
-      toast(`Jellyfin-Bibliothek exportiert: ${result.fileCount} STRM-Dateien.`, 'success');
+      toast(`Jellyfin-Bibliothek exportiert: ${result.fileCount} STRM-Dateien${result.skippedItems ? `, ${result.skippedItems} nicht verfügbare Einträge übersprungen` : ''}.`, 'success');
       renderVodCatalog();
     } catch (error) {
       toast(error.message || 'Der Jellyfin-Export ist fehlgeschlagen.', 'error');

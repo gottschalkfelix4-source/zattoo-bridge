@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { VodCatalog, VodItem } from '../src/domain/vod-types.js';
 import { JellyfinVodService } from '../src/services/jellyfin-vod-service.js';
+import { AppError } from '../src/errors.js';
 import type { MagentaAdapter } from '../src/sources/magenta-adapter.js';
 import { Logger } from '../src/util/logger.js';
 
@@ -160,5 +161,52 @@ describe('JellyfinVodService', () => {
     const moviePath = path.join(dataDir, 'jellyfin', 'Magenta Mediathek', 'Filme', 'Bleibender Film.strm');
     expect(existsSync(moviePath)).toBe(true);
     expect(existsSync(moviePath.replace(/\.strm$/, '.nfo'))).toBe(true);
+  });
+
+  it('überspringt unavailable Detail-Endpunkte, ohne den gesamten Export abzubrechen', async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), 'tvproxy-vod-skip-'));
+    directories.push(dataDir);
+    const adapter = {
+      fetchVodCatalog: async () => catalog([
+        movie('available-movie', 'Verfügbare Film'),
+        movie('unavailable-movie', 'Nicht verfügbarer Film'),
+      ]),
+      fetchVodDetails: async (item: VodItem) => {
+        if (item.id === 'unavailable-movie') {
+          throw new AppError('MAGENTA_VOD_HTTP', 'MagentaTV antwortet mit HTTP 400.', 502, true);
+        }
+        return [item];
+      },
+    } as MagentaAdapter;
+    const service = new JellyfinVodService({
+      dataDir,
+      getAdapter: () => adapter,
+      logger: new Logger(20, 'error'),
+    });
+    const result = await service.exportLibrary('http://localhost:8300');
+    expect(result).toMatchObject({ fileCount: 1, itemCount: 1, skippedItems: 1 });
+    const root = path.join(dataDir, 'jellyfin', 'Magenta Mediathek', 'Filme');
+    expect(existsSync(path.join(root, 'Verfügbare Film.strm'))).toBe(true);
+    expect(existsSync(path.join(root, 'Nicht verfügbarer Film.strm'))).toBe(false);
+  });
+
+  it('meldet eine fehlende Mediathek-Session weiterhin als Anmeldung erforderlich', async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), 'tvproxy-vod-login-'));
+    directories.push(dataDir);
+    const adapter = {
+      fetchVodCatalog: async () => catalog([movie('movie-1', 'Ein Film')]),
+      fetchVodDetails: async () => {
+        throw new AppError('MAGENTA_LOGIN_REQUIRED', 'Mediathek-Session fehlt.', 401);
+      },
+    } as MagentaAdapter;
+    const service = new JellyfinVodService({
+      dataDir,
+      getAdapter: () => adapter,
+      logger: new Logger(20, 'error'),
+    });
+    await expect(service.exportLibrary('http://localhost:8300')).rejects.toMatchObject({
+      code: 'MAGENTA_LOGIN_REQUIRED',
+      status: 401,
+    });
   });
 });

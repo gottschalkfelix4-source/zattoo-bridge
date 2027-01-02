@@ -133,8 +133,30 @@ export class JellyfinVodService {
     const usedNames = new Map<string, number>();
     let fileCount = 0;
     let itemCount = 0;
+    let skippedItems = 0;
     const exportedCategories = new Set<string>();
     const writtenFiles = new Set<string>();
+
+    const expandDetails = async (item: VodItem): Promise<VodItem[] | null> => {
+      if (typeof adapter.fetchVodDetails !== 'function') return [item];
+      try {
+        const expanded = await adapter.fetchVodDetails(item);
+        if (expanded.length === 0) {
+          skippedItems += 1;
+          this.logger.warn('jellyfin-vod', `VOD-Eintrag ${item.id} wurde nicht verfügbar und übersprungen.`);
+          return null;
+        }
+        return expanded;
+      } catch (error) {
+        if (error instanceof AppError && (error.code === 'MAGENTA_VOD_HTTP' || error.code === 'MAGENTA_VOD_PARSE')) {
+          skippedItems += 1;
+          const message = error instanceof Error ? error.message : String(error);
+          this.logger.warn('jellyfin-vod', `VOD-Eintrag ${item.id} konnte nicht exportiert werden und wird übersprungen: ${message}`);
+          return null;
+        }
+        throw error;
+      }
+    };
 
     const writeStrm = async (filePath: string, item: VodItem): Promise<void> => {
       const key = filePath.toLowerCase();
@@ -168,22 +190,18 @@ export class JellyfinVodService {
 
     for (const category of catalog.categories) {
       for (const item of category.items) {
+        const expanded = await expandDetails(item);
+        if (!expanded) continue;
         if (item.mediaType === 'series') {
           const seriesDir = path.join(root, 'Serien', safeSegment(item.seriesTitle || item.title, 'Serie'));
           await ensureDir(seriesDir);
           const tvshowPath = path.join(seriesDir, 'tvshow.nfo');
           await writeFileAtomic(tvshowPath, seriesNfo(item));
           writtenFiles.add(path.resolve(tvshowPath));
-          const expanded = typeof adapter.fetchVodDetails === 'function'
-            ? await adapter.fetchVodDetails(item)
-            : [item];
           for (const episode of expanded) await writeItem(episode, category.title);
           exportedCategories.add(category.title);
           continue;
         }
-        const expanded = typeof adapter.fetchVodDetails === 'function'
-          ? await adapter.fetchVodDetails(item)
-          : [item];
         for (const detailed of expanded) await writeItem(detailed, category.title);
       }
     }
@@ -198,7 +216,7 @@ export class JellyfinVodService {
     };
     await writeFileAtomic(path.join(root, 'export.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     const removedFiles = await this.cleanupLibrary(writtenFiles);
-    this.logger.info('jellyfin-vod', `Jellyfin-Mediathek exportiert: ${fileCount} STRM-Dateien, ${removedFiles} veraltete Dateien entfernt.`);
+    this.logger.info('jellyfin-vod', `Jellyfin-Mediathek exportiert: ${fileCount} STRM-Dateien, ${skippedItems} nicht verfügbare Einträge übersprungen, ${removedFiles} veraltete Dateien entfernt.`);
     return {
       libraryPath: root,
       baseUrl: base,
@@ -206,6 +224,7 @@ export class JellyfinVodService {
       categoryCount: exportedCategories.size,
       itemCount,
       removedFiles,
+      skippedItems,
     };
   }
 }

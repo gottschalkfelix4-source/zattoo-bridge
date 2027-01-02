@@ -48,4 +48,6 @@ export interface JellyfinExportResult {
   itemCount: number;
   /** Anzahl der beim Bereinigen entfernten veralteter STRM-/NFO-Dateien. */
   removedFiles: number;
+  /** Anzahl der Katalogeinträge, deren Details nicht verfügbar waren. */
+  skippedItems: number;
 }
