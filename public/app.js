@@ -838,7 +838,7 @@
           </section>
           <section class="panel">
             <div class="panel-head"><div><h2>Jellyfin-Bibliothek</h2></div></div>
-            <p class="hint">Der Export erzeugt <strong>data/jellyfin/Magenta Mediathek</strong> mit zwei Oberordnern: <strong>Filme</strong> und <strong>Serien</strong>. In Jellyfin diesen Ordner als separate Mediathek einbinden.</p>
+            <p class="hint">Der Export erzeugt <strong>data/jellyfin/Magenta Mediathek</strong> mit zwei Oberordnern: <strong>Filme</strong> und <strong>Serien</strong>. Der automatische Sync läuft periodisch und entfernt veraltete STRM-/NFO-Dateien. In Jellyfin diesen Ordner als separate Mediathek einbinden.</p>
             <div id="vod-export-result" class="account-state"></div>
             <p class="field-hint">Widevine-DASH wird über FFmpeg und die Widevine-Konfiguration entschlüsselt.</p>
           </section>
@@ -1032,7 +1032,7 @@
     }
     if (exportResult) {
       exportResult.innerHTML = state.vodExport
-        ? `<span class="status-dot is-connected"></span><div><strong>Export abgeschlossen</strong><p>${escapeHtml(state.vodExport.fileCount)} STRM-Dateien · ${escapeHtml(state.vodExport.categoryCount)} Kategorien</p><p class="muted">${escapeHtml(state.vodExport.libraryPath)}</p></div>`
+        ? `<span class="status-dot is-connected"></span><div><strong>Export abgeschlossen</strong><p>${escapeHtml(state.vodExport.fileCount)} STRM-Dateien · ${escapeHtml(state.vodExport.categoryCount)} Kategorien · ${escapeHtml(state.vodExport.removedFiles || 0)} entfernt</p><p class="muted">${escapeHtml(state.vodExport.libraryPath)}</p></div>`
         : '<span class="status-dot is-unconfigured"></span><div><strong>Noch kein Export</strong><p>Der Katalog wird als separate Jellyfin-Bibliothek geschrieben.</p></div>';
     }
     if (!isMagenta) {

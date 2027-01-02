@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { readdir, rm, rmdir } from 'node:fs/promises';
 import { AppError } from '../errors.js';
 import type { VodCatalog, VodItem, JellyfinExportResult } from '../domain/vod-types.js';
 import type { MagentaAdapter } from '../sources/magenta-adapter.js';
@@ -64,6 +65,7 @@ export class JellyfinVodService {
   private readonly dataDir: string;
   private readonly getAdapter: () => MagentaAdapter | null;
   private readonly logger: Logger;
+  private exportChain: Promise<unknown> = Promise.resolve();
 
   constructor(options: { dataDir: string; getAdapter: () => MagentaAdapter | null; logger: Logger }) {
     this.dataDir = path.resolve(options.dataDir);
@@ -75,7 +77,45 @@ export class JellyfinVodService {
     return path.join(this.dataDir, 'jellyfin', 'Magenta Mediathek');
   }
 
+  private async cleanupLibrary(expectedFiles: Set<string>): Promise<number> {
+    const root = this.libraryPath;
+    let removed = 0;
+    const clean = async (directory: string, isTopLevel: boolean): Promise<void> => {
+      let entries;
+      try {
+        entries = await readdir(directory, { withFileTypes: true });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+        throw error;
+      }
+      for (const entry of entries) {
+        const entryPath = path.join(directory, entry.name);
+        if (entry.isDirectory()) {
+          await clean(entryPath, false);
+          continue;
+        }
+        if (!/\.(strm|nfo)$/i.test(entry.name)) continue;
+        if (expectedFiles.has(path.resolve(entryPath))) continue;
+        await rm(entryPath, { force: true });
+        removed += 1;
+      }
+      if (!isTopLevel) {
+        // Leere Staffel-/Serienordner werden nach dem Entfernen veralteter Dateien aufgeräumt.
+        await rmdir(directory).catch(() => undefined);
+      }
+    };
+    await clean(path.join(root, 'Filme'), true);
+    await clean(path.join(root, 'Serien'), true);
+    return removed;
+  }
+
   async exportLibrary(baseUrl: string): Promise<JellyfinExportResult> {
+    const run = this.exportChain.then(() => this.doExport(baseUrl));
+    this.exportChain = run.catch(() => undefined);
+    return run;
+  }
+
+  private async doExport(baseUrl: string): Promise<JellyfinExportResult> {
     const adapter = this.getAdapter();
     if (!adapter) throw new AppError('SOURCE_NOT_MAGENTA', 'Die Mediathek ist nur mit der MagentaTV-Quelle verfügbar.', 400);
     const catalog = await adapter.fetchVodCatalog();
@@ -89,6 +129,7 @@ export class JellyfinVodService {
     let fileCount = 0;
     let itemCount = 0;
     const exportedCategories = new Set<string>();
+    const writtenFiles = new Set<string>();
 
     const writeStrm = async (filePath: string, item: VodItem): Promise<void> => {
       const key = filePath.toLowerCase();
@@ -98,6 +139,8 @@ export class JellyfinVodService {
       await writeFileAtomic(target, `${strmUrl(base, item)}\n`);
       const nfoPath = target.replace(/\.strm$/i, '.nfo');
       await writeFileAtomic(nfoPath, item.mediaType === 'episode' ? episodeNfo(item) : nfo(item));
+      writtenFiles.add(path.resolve(target));
+      writtenFiles.add(path.resolve(nfoPath));
       fileCount += 1;
       itemCount += 1;
     };
@@ -123,7 +166,9 @@ export class JellyfinVodService {
         if (item.mediaType === 'series') {
           const seriesDir = path.join(root, 'Serien', safeSegment(item.seriesTitle || item.title, 'Serie'));
           await ensureDir(seriesDir);
-          await writeFileAtomic(path.join(seriesDir, 'tvshow.nfo'), seriesNfo(item));
+          const tvshowPath = path.join(seriesDir, 'tvshow.nfo');
+          await writeFileAtomic(tvshowPath, seriesNfo(item));
+          writtenFiles.add(path.resolve(tvshowPath));
           const expanded = typeof adapter.fetchVodDetails === 'function'
             ? await adapter.fetchVodDetails(item)
             : [item];
@@ -147,13 +192,15 @@ export class JellyfinVodService {
       items: catalog.items.map((item) => ({ id: item.id, title: item.title, mediaType: item.mediaType })),
     };
     await writeFileAtomic(path.join(root, 'export.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-    this.logger.info('jellyfin-vod', `Jellyfin-Mediathek exportiert: ${fileCount} STRM-Dateien in ${exportedCategories.size} Kategorien.`);
+    const removedFiles = await this.cleanupLibrary(writtenFiles);
+    this.logger.info('jellyfin-vod', `Jellyfin-Mediathek exportiert: ${fileCount} STRM-Dateien, ${removedFiles} veraltete Dateien entfernt.`);
     return {
       libraryPath: root,
       baseUrl: base,
       fileCount,
       categoryCount: exportedCategories.size,
       itemCount,
+      removedFiles,
     };
   }
 }

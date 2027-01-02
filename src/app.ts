@@ -243,6 +243,7 @@ export async function createApplication(options: CreateApplicationOptions): Prom
       const next = buildBundle(kind);
       currentKind = kind;
       currentBundle = next;
+      restartVodSync();
       streams.setAdapter(next.adapter);
       await channels.switchSource(next.adapter, ChannelsService.cachePath(dataDir, kind));
       await epg.switchSource(next.adapter, EpgService.cachePath(dataDir, kind));
@@ -263,6 +264,54 @@ export async function createApplication(options: CreateApplicationOptions): Prom
     }
   }
   sourceContext.switchSource = switchSource;
+
+  let vodSyncTimer: NodeJS.Timeout | null = null;
+  let vodSyncRunning = false;
+
+  function vodSyncIntervalMs(): number {
+    const configured = Number(env.TVPROXY_VOD_SYNC_INTERVAL_MINUTES?.trim());
+    const minutes = Number.isFinite(configured)
+      ? Math.min(1440, Math.max(5, Math.trunc(configured)))
+      : 60;
+    return minutes * 60_000;
+  }
+
+  function vodSyncBaseUrl(): string {
+    const config = configStore.get();
+    if (config.publicUrl) return config.publicUrl;
+    const port = env.PORT?.trim() || '8300';
+    return `http://${firstLanIPv4() ?? 'localhost'}:${port}`;
+  }
+
+  async function runVodSync(): Promise<void> {
+    if (currentKind !== 'magenta' || vodSyncRunning) return;
+    vodSyncRunning = true;
+    try {
+      const result = await jellyfinVod.exportLibrary(vodSyncBaseUrl());
+      logger.info('runtime', `Automatischer VOD-Sync: ${result.fileCount} STRM-Dateien, ${result.removedFiles} veraltete Dateien entfernt.`);
+    } catch (error) {
+      logger.warn('runtime', `Automatischer VOD-Sync nicht möglich: ${redactSensitive(error instanceof Error ? error.message : String(error))}`);
+    } finally {
+      vodSyncRunning = false;
+    }
+  }
+
+  function scheduleVodSync(): void {
+    if (vodSyncTimer) clearInterval(vodSyncTimer);
+    vodSyncTimer = null;
+    if (currentKind !== 'magenta') return;
+    vodSyncTimer = setInterval(() => {
+      void runVodSync();
+    }, vodSyncIntervalMs());
+    vodSyncTimer.unref?.();
+  }
+
+  function restartVodSync(): void {
+    scheduleVodSync();
+    if (currentKind === 'magenta') void runVodSync();
+  }
+
+  restartVodSync();
 
   const app = express();
   app.disable('x-powered-by');

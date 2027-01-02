@@ -1,8 +1,9 @@
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { VodCatalog } from '../src/domain/vod-types.js';
+import type { VodCatalog, VodItem } from '../src/domain/vod-types.js';
 import { JellyfinVodService } from '../src/services/jellyfin-vod-service.js';
 import type { MagentaAdapter } from '../src/sources/magenta-adapter.js';
 import { Logger } from '../src/util/logger.js';
@@ -13,58 +14,68 @@ afterEach(async () => {
   await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
+function movie(id: string, title: string): VodItem {
+  return {
+    id,
+    title,
+    mediaType: 'movie',
+    category: 'Action',
+    description: 'Plot',
+    year: 2024,
+    durationSec: 5400,
+    thumbnailUrl: 'https://img.test/film.jpg',
+  };
+}
+
+function series(id: string, title: string): VodItem {
+  return {
+    id,
+    title,
+    mediaType: 'series',
+    category: 'Drama',
+    seriesTitle: title,
+    season: 1,
+  };
+}
+
+function episode(id: string, title: string, seriesTitle: string): VodItem {
+  return {
+    id,
+    title,
+    mediaType: 'episode',
+    category: 'Drama',
+    seriesTitle,
+    season: 1,
+    episode: 1,
+  };
+}
+
+function catalog(items: VodItem[]): VodCatalog {
+  const categories = new Map<string, VodCatalog['categories'][number]>();
+  for (const item of items) {
+    const category = categories.get(item.category) ?? { id: item.category, title: item.category, items: [] };
+    category.items.push(item);
+    categories.set(item.category, category);
+  }
+  return {
+    source: 'magenta',
+    fetchedAt: new Date().toISOString(),
+    categories: [...categories.values()],
+    items,
+  };
+}
+
 describe('JellyfinVodService', () => {
   it('schreibt Filme und Serien in getrennte Oberordner mit STRM- und NFO-Dateien', async () => {
     const dataDir = await mkdtemp(path.join(tmpdir(), 'tvproxy-vod-'));
     directories.push(dataDir);
-    const catalog: VodCatalog = {
-      source: 'magenta',
-      fetchedAt: new Date().toISOString(),
-      categories: [
-        {
-          id: 'action',
-          title: 'Action',
-          items: [
-            {
-              id: 'movie-1',
-              title: 'Ein Film',
-              mediaType: 'movie',
-              category: 'Action',
-              description: 'Plot',
-              year: 2024,
-              durationSec: 5400,
-              thumbnailUrl: 'https://img.test/film.jpg',
-            },
-          ],
-        },
-        {
-          id: 'drama',
-          title: 'Drama',
-          items: [
-            {
-              id: 'series-1',
-              title: 'Eine Serie',
-              mediaType: 'series',
-              category: 'Drama',
-              seriesTitle: 'Eine Serie',
-              season: 1,
-            },
-            {
-              id: 'episode-1',
-              title: 'Pilot',
-              mediaType: 'episode',
-              category: 'Drama',
-              seriesTitle: 'Eine Serie',
-              season: 1,
-              episode: 1,
-            },
-          ],
-        },
-      ],
-      items: [],
-    };
+    const initialCatalog = catalog([
+      movie('movie-1', 'Ein Film'),
+      series('series-1', 'Eine Serie'),
+      episode('episode-1', 'Pilot', 'Eine Serie'),
+    ]);
     const adapter = {
-      fetchVodCatalog: async () => catalog,
+      fetchVodCatalog: async () => initialCatalog,
     } as MagentaAdapter;
     const service = new JellyfinVodService({
       dataDir,
@@ -72,7 +83,7 @@ describe('JellyfinVodService', () => {
       logger: new Logger(20, 'error'),
     });
     const result = await service.exportLibrary('http://localhost:8300/');
-    expect(result).toMatchObject({ fileCount: 2, categoryCount: 2, itemCount: 2 });
+    expect(result).toMatchObject({ fileCount: 2, categoryCount: 2, itemCount: 2, removedFiles: 0 });
     const moviePath = path.join(dataDir, 'jellyfin', 'Magenta Mediathek', 'Filme', 'Ein Film.strm');
     const episodePath = path.join(dataDir, 'jellyfin', 'Magenta Mediathek', 'Serien', 'Eine Serie', 'Staffel 1', 'Pilot.strm');
     expect(await readFile(moviePath, 'utf8')).toBe('http://localhost:8300/stream/vod/movie-1\n');
@@ -80,5 +91,67 @@ describe('JellyfinVodService', () => {
     expect(await readFile(moviePath.replace(/\.strm$/, '.nfo'), 'utf8')).toContain('<title>Ein Film</title>');
     expect(await readFile(episodePath.replace(/\.strm$/, '.nfo'), 'utf8')).toContain('<episodedetails>');
     expect(await readFile(path.join(dataDir, 'jellyfin', 'Magenta Mediathek', 'Serien', 'Eine Serie', 'tvshow.nfo'), 'utf8')).toContain('<tvshow>');
+  });
+
+  it('bereinigt entfernte Filme, Episoden, tvshow.nfo und leere Staffelordner', async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), 'tvproxy-vod-cleanup-'));
+    directories.push(dataDir);
+    let currentCatalog = catalog([
+      movie('old-movie', 'Entfernter Film'),
+      movie('keep-movie', 'Bleibender Film'),
+      series('keep-series', 'Bleibende Serie'),
+      episode('keep-episode', 'Alte Episode', 'Bleibende Serie'),
+      series('old-series', 'Alte Serie'),
+      episode('old-episode', 'Alte Episode', 'Alte Serie'),
+    ]);
+    const adapter = {
+      fetchVodCatalog: async () => currentCatalog,
+    } as MagentaAdapter;
+    const service = new JellyfinVodService({
+      dataDir,
+      getAdapter: () => adapter,
+      logger: new Logger(20, 'error'),
+    });
+    await service.exportLibrary('http://localhost:8300');
+
+    // Die Serie bleibt, aber ihre Episode verschwindet. Die alte Serie wird ganz entfernt.
+    currentCatalog = catalog([
+      movie('keep-movie', 'Bleibender Film'),
+      movie('new-movie', 'Neuer Film'),
+      series('keep-series', 'Bleibende Serie'),
+    ]);
+    const result = await service.exportLibrary('http://localhost:8300');
+    const root = path.join(dataDir, 'jellyfin', 'Magenta Mediathek');
+    expect(result).toMatchObject({ fileCount: 2, itemCount: 2, removedFiles: 7 });
+    expect(existsSync(path.join(root, 'Filme', 'Entfernter Film.strm'))).toBe(false);
+    expect(existsSync(path.join(root, 'Filme', 'Entfernter Film.nfo'))).toBe(false);
+    expect(existsSync(path.join(root, 'Filme', 'Neuer Film.strm'))).toBe(true);
+    expect(existsSync(path.join(root, 'Serien', 'Bleibende Serie', 'Staffel 1', 'Alte Episode.strm'))).toBe(false);
+    expect(existsSync(path.join(root, 'Serien', 'Bleibende Serie', 'Staffel 1'))).toBe(false);
+    expect(existsSync(path.join(root, 'Serien', 'Bleibende Serie', 'tvshow.nfo'))).toBe(true);
+    expect(existsSync(path.join(root, 'Serien', 'Alte Serie'))).toBe(false);
+  });
+
+  it('löscht bei einem fehlgeschlagenen Katalogabruf keine vorhandenen Exportdateien', async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), 'tvproxy-vod-failure-'));
+    directories.push(dataDir);
+    let shouldFail = false;
+    const adapter = {
+      fetchVodCatalog: async () => {
+        if (shouldFail) throw new Error('Katalog nicht verfügbar');
+        return catalog([movie('keep-movie', 'Bleibender Film')]);
+      },
+    } as MagentaAdapter;
+    const service = new JellyfinVodService({
+      dataDir,
+      getAdapter: () => adapter,
+      logger: new Logger(20, 'error'),
+    });
+    await service.exportLibrary('http://localhost:8300');
+    shouldFail = true;
+    await expect(service.exportLibrary('http://localhost:8300')).rejects.toThrow('Katalog nicht verfügbar');
+    const moviePath = path.join(dataDir, 'jellyfin', 'Magenta Mediathek', 'Filme', 'Bleibender Film.strm');
+    expect(existsSync(moviePath)).toBe(true);
+    expect(existsSync(moviePath.replace(/\.strm$/, '.nfo'))).toBe(true);
   });
 });
