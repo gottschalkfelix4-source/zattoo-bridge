@@ -825,8 +825,8 @@
         </section>
         <div class="content-grid two-col">
           <section class="panel">
-            <div class="panel-head"><div><h2>Telekom-Web-Login</h2></div><span id="vod-login-pill" class="status-pill"></span></div>
-            <p class="hint">Für die Mediathek werden E-Mail und Passwort des Telekom-Kontos benötigt. Der Live-TV-Gerätecode bleibt separat.</p>
+            <div class="panel-head"><div><h2>Telekom-Web-Login (Fallback)</h2></div><span id="vod-login-pill" class="status-pill"></span></div>
+            <p class="hint">Die Mediathek verwendet die bereits angemeldete MagentaTV-Session. Der Web-Login mit E-Mail und Passwort ist nur ein Fallback.</p>
             <form id="vod-login-form" class="form-inline" autocomplete="off" novalidate>
               <div class="form-grid">
                 <div class="form-row"><label for="vod-email">E-Mail oder Benutzername</label><input class="input" id="vod-email" type="text" autocomplete="username" spellcheck="false" placeholder="name@beispiel.de" required></div>

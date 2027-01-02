@@ -326,4 +326,28 @@ describe('Magenta2Client', () => {
     expect(client.isAuthenticated()).toBe(false);
     expect(saved.at(-1)).toBeNull();
   });
+
+  it('stellt die Persona-Session für die Mediathek aus der gespeicherten Live-TV-Session bereit', async () => {
+    const now = Date.now();
+    const accountUri = 'http://access.auth.theplatform.com/data/Account/2709353023';
+    const personaJwt = makeJwt({ exp: Math.floor(now / 1000) + 3600 });
+    const yoAccess = makeJwt({
+      dc_cts_persona_token: personaJwt,
+      dc_cts_account_uri: accountUri,
+      exp: Math.floor(now / 1000) + 3600,
+    });
+    const queue: Handler[] = [];
+    pushDiscovery(queue);
+    queue.push(
+      () => jsonResponse({ access_token: 'taa-access', refresh_token: 'idm-refresh-1' }),
+      () => jsonResponse({ accessToken: yoAccess, refreshToken: 'yo-refresh-1' }),
+    );
+    const { client } = createClient(queue, {
+      loadSession: async () => ({ email: 'MagentaTV', refreshToken: 'idm-refresh-0', kind: 'magenta2' }),
+    });
+    const live = await client.getLiveSession();
+    expect(live?.personaToken).toBe(Buffer.from(`${accountUri}:${personaJwt}`).toString('base64'));
+    expect(live?.deviceId).toBeTruthy();
+    expect(live?.sessionId).toBeTruthy();
+  });
 });

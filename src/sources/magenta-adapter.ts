@@ -10,6 +10,7 @@ import type { Logger } from '../util/logger.js';
 import {
   Magenta2Client,
   type Magenta2DeviceLoginInfo,
+  type Magenta2LiveSession,
   type Magenta2SessionSnapshot,
 } from './magenta2-client.js';
 import {
@@ -27,6 +28,7 @@ export interface MagentaAdapterOptions {
   saveSession?: (session: Magenta2SessionSnapshot | null) => Promise<void>;
   deviceId?: string;
   getCredentials?: () => Promise<import('../domain/types.js').Credentials | null>;
+  getLiveSession?: () => Promise<Magenta2LiveSession | null>;
   createVodClient?: () => MagentaVodClient;
   loadVodSession?: () => Promise<MagentaVodSessionSnapshot | null>;
   saveVodSession?: (session: MagentaVodSessionSnapshot | null) => Promise<void>;
@@ -75,6 +77,7 @@ export class MagentaAdapter implements SourceAdapter {
           logger: options.logger,
           deviceId: options.deviceId ?? '00000000',
           getCredentials: options.getCredentials,
+          getLiveSession: options.getLiveSession ?? (() => this.client.getLiveSession()),
           loadSession: options.loadVodSession,
           saveSession: options.saveVodSession,
         });

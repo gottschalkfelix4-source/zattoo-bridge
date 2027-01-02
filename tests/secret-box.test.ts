@@ -3,7 +3,7 @@ import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { CredentialStore, SecretBox } from '../src/security/secret-box.js';
+import { CredentialStore, MagentaVodSessionStore, SecretBox } from '../src/security/secret-box.js';
 
 const tempDirs: string[] = [];
 
@@ -88,5 +88,26 @@ describe('CredentialStore', () => {
     expect(await store.info()).toEqual({ configured: true, email: 'env@example.com', source: 'environment' });
     await expect(store.save({ email: 'x@example.com', password: 'y' })).rejects.toMatchObject({ code: 'ENV_CREDENTIALS' });
     await expect(store.clear()).rejects.toMatchObject({ code: 'ENV_CREDENTIALS' });
+  });
+});
+
+describe('MagentaVodSessionStore', () => {
+  it('speichert die Mediathek-Session verschlüsselt und lädt sie nach einem Neustart', async () => {
+    const dir = await tempDir();
+    const box = await SecretBox.open(dir);
+    const store = new MagentaVodSessionStore(dir, box);
+    const session = {
+      deviceToken: 'device-token',
+      tAuth: 'vod-token',
+      vodToken: 'vod-token',
+      personaToken: 'persona-token',
+      deviceId: 'a1b2c3d4-1234-4123-8123-a1b2c3d4e5f6',
+    };
+    await store.save(session);
+    const reopened = new MagentaVodSessionStore(dir, await SecretBox.open(dir));
+    expect(await reopened.load()).toEqual(session);
+    expect(await readFile(path.join(dir, 'magenta-vod-session.enc'), 'utf8')).not.toContain('device-token');
+    await reopened.clear();
+    expect(await reopened.load()).toBeNull();
   });
 });

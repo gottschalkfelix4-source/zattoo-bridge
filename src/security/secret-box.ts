@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync }
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Credentials } from '../domain/types.js';
+import type { MagentaVodSessionSnapshot } from '../sources/magenta-vod-client.js';
 import { writeFileAtomic } from '../util/fs.js';
 
 const AAD = Buffer.from('zattoo-hdhomerun-bridge/credentials/v1', 'utf8');
@@ -203,6 +204,52 @@ export class MagentaSessionStore {
 
   async save(session: StoredMagentaSession): Promise<void> {
     if (!session.email || !session.refreshToken) {
+      await this.clear();
+      return;
+    }
+    await writeFileAtomic(this.filePath, `${this.box.encrypt(session)}\n`);
+    await chmod(this.filePath, 0o600).catch(() => undefined);
+  }
+
+  async clear(): Promise<void> {
+    await rm(this.filePath, { force: true });
+  }
+}
+
+/** Speichert die Tokens der Mediathek separat von der Live-TV-Gerätesession. */
+export class MagentaVodSessionStore {
+  private readonly filePath: string;
+
+  constructor(dataDir: string, private readonly box: SecretBox, fileName = 'magenta-vod-session.enc') {
+    this.filePath = path.join(dataDir, fileName);
+  }
+
+  async load(): Promise<MagentaVodSessionSnapshot | null> {
+    try {
+      const token = (await readFile(this.filePath, 'utf8')).trim();
+      if (!token) return null;
+      const session = this.box.decrypt<MagentaVodSessionSnapshot>(token);
+      if (
+        typeof session.deviceToken !== 'string'
+        || typeof session.deviceId !== 'string'
+        || typeof session.tAuth !== 'string'
+        || !session.deviceToken
+        || !session.deviceId
+        || !session.tAuth
+      ) return null;
+      return { ...session, vodToken: session.vodToken || session.tAuth };
+    } catch {
+      return null;
+    }
+  }
+
+  async save(session: MagentaVodSessionSnapshot | null): Promise<void> {
+    if (
+      !session
+      || !session.deviceToken
+      || !session.deviceId
+      || (!session.tAuth && !session.vodToken)
+    ) {
       await this.clear();
       return;
     }

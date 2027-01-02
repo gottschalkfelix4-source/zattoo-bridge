@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MagentaVodClient, type MagentaVodSessionSnapshot } from '../src/sources/magenta-vod-client.js';
+import type { Magenta2LiveSession } from '../src/sources/magenta2-client.js';
 import { Logger } from '../src/util/logger.js';
 
 interface Call {
@@ -14,7 +15,11 @@ function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }
 
-function createClient(queue: Handler[], session: MagentaVodSessionSnapshot | null = null) {
+function createClient(
+  queue: Handler[],
+  session: MagentaVodSessionSnapshot | null = null,
+  liveSession: Magenta2LiveSession | null = null,
+) {
   const calls: Call[] = [];
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const call: Call = {
@@ -32,6 +37,8 @@ function createClient(queue: Handler[], session: MagentaVodSessionSnapshot | nul
     deviceId: 'A1B2C3D4',
     fetchImpl,
     loadSession: async () => session,
+    getLiveSession: async () => liveSession,
+    saveSession: async () => undefined,
   });
   return { client, calls };
 }
@@ -214,5 +221,37 @@ describe('MagentaVodClient', () => {
       licenseUrl: 'https://license.test/movie',
     });
     expect(stream.headers.authorization).toBe('TAuth realm="ngtvvod",tauth_token="vod-token"');
+  });
+
+  it('verwendet die bereits angemeldete Live-TV-Session für die Mediathek', async () => {
+    const deviceId = 'a1b2c3d4-1234-4123-8123-a1b2c3d4e5f6';
+    const queue: Handler[] = [
+      (call) => {
+        expect(call.url).toContain('/get-tokens');
+        expect(call.headers['application-id']).toBe('ngtv');
+        expect(call.headers['device-id']).toBe(deviceId);
+        expect(call.headers['session-id']).toBe('live-session');
+        expect(call.headers.authorization).toBe('Basic live-persona');
+        return jsonResponse({ tokens: { VOD: { token: 'live-vod-token' } } });
+      },
+      (call) => {
+        expect(call.url).toContain('/bootstrap/iptv2015/v1/manifest');
+        expect(call.url).toContain(`deviceId=${deviceId}`);
+        return jsonResponse({ sts: { deviceToken: 'live-device-token' } });
+      },
+    ];
+    const { client } = createClient(queue, null, {
+      personaToken: 'live-persona',
+      deviceId,
+      sessionId: 'live-session',
+    });
+    const session = await client.ensureSession();
+    expect(session).toMatchObject({
+      deviceToken: 'live-device-token',
+      tAuth: 'live-vod-token',
+      vodToken: 'live-vod-token',
+      personaToken: 'live-persona',
+      deviceId,
+    });
   });
 });

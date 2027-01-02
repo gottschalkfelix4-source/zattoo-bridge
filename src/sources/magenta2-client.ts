@@ -42,6 +42,13 @@ export interface Magenta2SessionSnapshot {
   yoRefreshToken?: string;
 }
 
+/** Persona- und Gerätekontext der bereits angemeldeten Live-TV-Session. */
+export interface Magenta2LiveSession {
+  personaToken: string;
+  deviceId: string;
+  sessionId: string;
+}
+
 export interface Magenta2DeviceLoginInfo {
   status: 'idle' | 'pending' | 'completed' | 'error' | 'expired';
   loginCode?: string;
@@ -280,6 +287,23 @@ export class Magenta2Client {
 
   isAuthenticated(): boolean {
     return Boolean(this.tokens?.personaToken);
+  }
+
+  /** Stellt die Persona-Session bereit, die der VOD-Client für die Mediathek übernehmen kann. */
+  async getLiveSession(): Promise<Magenta2LiveSession | null> {
+    try {
+      const tokens = await this.ensureAuthenticated();
+      if (!tokens.personaToken) return null;
+      return {
+        personaToken: tokens.personaToken,
+        deviceId: this.deviceId,
+        sessionId: this.sessionId,
+      };
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'NOT_CONNECTED') return null;
+      this.logger.warn('magenta2', `Live-TV-Session für die Mediathek nicht verfügbar: ${(error as Error).message}`);
+      return null;
+    }
   }
 
   async reset(): Promise<void> {

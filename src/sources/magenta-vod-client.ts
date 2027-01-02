@@ -10,6 +10,7 @@ import type {
   VodStreamType,
 } from '../domain/vod-types.js';
 import type { Logger } from '../util/logger.js';
+import type { Magenta2LiveSession } from './magenta2-client.js';
 
 const SSO2_BASE = 'https://ssom2.beta.magentatv.de';
 const IDM_FACTORX = 'https://accounts.login.idm.telekom.com/factorx';
@@ -35,6 +36,7 @@ export interface MagentaVodClientOptions {
   deviceId: string;
   fetchImpl?: typeof fetch;
   getCredentials?: () => Promise<Credentials | null>;
+  getLiveSession?: () => Promise<Magenta2LiveSession | null>;
   loadSession?: () => Promise<MagentaVodSessionSnapshot | null>;
   saveSession?: (session: MagentaVodSessionSnapshot | null) => Promise<void>;
 }
@@ -505,6 +507,7 @@ export class MagentaVodClient {
   private readonly deviceId: string;
   private readonly fetchImpl: typeof fetch;
   private readonly getCredentials?: () => Promise<Credentials | null>;
+  private readonly getLiveSession?: () => Promise<Magenta2LiveSession | null>;
   private readonly loadSession?: () => Promise<MagentaVodSessionSnapshot | null>;
   private readonly saveSession?: (session: MagentaVodSessionSnapshot | null) => Promise<void>;
   private readonly cookies = new CookieJar();
@@ -518,6 +521,7 @@ export class MagentaVodClient {
       : randomUUID();
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.getCredentials = options.getCredentials;
+    this.getLiveSession = options.getLiveSession;
     this.loadSession = options.loadSession;
     this.saveSession = options.saveSession;
   }
@@ -595,8 +599,12 @@ export class MagentaVodClient {
     try {
       return await this.loadCatalog();
     } catch (error) {
-      if (error instanceof AppError && (error.code === 'MAGENTA_VOD_HTTP' || error.code === 'MAGENTA_VOD_PROTOCOL')) {
-        // Der öffentliche Menü-Endpunkt kann eine Sitzungsanmeldung verlangen.
+      if (error instanceof AppError && (
+        error.code === 'MAGENTA_VOD_HTTP'
+        || error.code === 'MAGENTA_VOD_PROTOCOL'
+        || (error.code === 'MAGENTA_VOD_PARSE' && !this.session)
+      )) {
+        // Der Menü-Endpunkt kann eine Sitzungsanmeldung verlangen oder nur einen Gastkatalog liefern.
         await this.ensureSession();
         return this.loadCatalog();
       }
@@ -656,15 +664,17 @@ export class MagentaVodClient {
     }
     if (!codeState) throw new AppError('MAGENTA_VOD_LOGIN', 'Der Telekom-Web-Login konnte nicht abgeschlossen werden. Bitte erneut versuchen.', 401);
 
+    const sessionId = randomUUID();
+    const sessionHeaders = {
+      'Content-Type': 'application/json',
+      'Device-Id': this.deviceId,
+      'Session-Id': sessionId,
+      'Application-Id': 'ngtv',
+      Referer: 'https://web.magentatv.de/',
+    };
     const authenticate = await this.requestJson(`${SSO2_BASE}/authenticate`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Device-Id': this.deviceId,
-        'Session-Id': randomUUID(),
-        'Application-Id': 'ngtv',
-        Referer: 'https://web.magentatv.de/',
-      },
+      headers: sessionHeaders,
       body: JSON.stringify({
         checkRefreshToken: true,
         returnCode: { code: codeState.code, state: codeState.state },
@@ -678,7 +688,7 @@ export class MagentaVodClient {
 
     const tokensPayload = await this.requestJson(`${SSO2_BASE}/get-tokens`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: sessionHeaders,
       body: JSON.stringify({ scopes: ['EPG', 'VOD'] }),
     });
     const tokens = isObject(tokensPayload) && isObject(tokensPayload.tokens) ? tokensPayload.tokens : {};
@@ -706,6 +716,58 @@ export class MagentaVodClient {
     return session;
   }
 
+  /** Verwendet die Persona-Session des bereits angemeldeten Live-TV-Kontos für die Mediathek. */
+  async loginWithLiveSession(live: Magenta2LiveSession): Promise<MagentaVodSessionSnapshot> {
+    if (this.loginPromise) return this.loginPromise;
+    this.loginPromise = this.doLiveLogin(live).finally(() => {
+      this.loginPromise = null;
+    });
+    return this.loginPromise;
+  }
+
+  private async doLiveLogin(live: Magenta2LiveSession): Promise<MagentaVodSessionSnapshot> {
+    const deviceId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(live.deviceId)
+      ? live.deviceId
+      : this.deviceId;
+    const sessionId = live.sessionId || randomUUID();
+    const tokensPayload = await this.requestJson(`${SSO2_BASE}/get-tokens`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Application-Id': 'ngtv',
+        'Device-Id': deviceId,
+        'Session-Id': sessionId,
+        Authorization: `Basic ${live.personaToken}`,
+      },
+      body: JSON.stringify({ scopes: ['EPG', 'VOD'] }),
+    });
+    const tokens = isObject(tokensPayload) && isObject(tokensPayload.tokens) ? tokensPayload.tokens : {};
+    const vodToken = firstString(isObject(tokens.VOD) ? tokens.VOD : {}, ['token']) || firstString(tokens, ['VOD']);
+    if (!vodToken) throw new AppError('MAGENTA_VOD_LOGIN', 'Für die Mediathek wurde kein VOD-Token aus der Live-TV-Session ausgestellt.', 401);
+
+    const bootstrapUrl = `${VOD_BOOTSTRAP_URL}?model=WEB-MTV&deviceId=${encodeURIComponent(deviceId)}&appname=vod&appVersion=1792&firmware=Windows+10&runtimeVersion=Mozilla%2F5.0&duid=${encodeURIComponent(deviceId)}%7Cresolution%3Dhdr&$redirect=false`;
+    const bootstrapPayload = await this.requestJson(bootstrapUrl, {
+      headers: { Authorization: `Basic ${live.personaToken}` },
+    });
+    const bootstrap = isObject(bootstrapPayload) ? bootstrapPayload : {};
+    const sts = isObject(bootstrap.sts) ? bootstrap.sts : {};
+    const deviceToken = firstString(sts, ['deviceToken']) || firstString(bootstrap, ['deviceToken']);
+    if (!deviceToken) throw new AppError('MAGENTA_VOD_LOGIN', 'Der Telekom-Geräte-Token konnte nicht aus der Live-TV-Session erstellt werden.', 401);
+
+    const session: MagentaVodSessionSnapshot = {
+      deviceToken,
+      tAuth: vodToken,
+      vodToken,
+      personaToken: live.personaToken,
+      deviceId,
+      licenseUrl: VOD_LICENSE_URL,
+    };
+    this.session = session;
+    await this.saveSession?.(session);
+    this.logger.info('magenta-vod', 'Mediathek-Session aus der bereits angemeldeten MagentaTV-Live-TV-Session übernommen.');
+    return session;
+  }
+
   async ensureSession(): Promise<MagentaVodSessionSnapshot> {
     if (this.session) return this.session;
     if (this.loadSession) {
@@ -715,9 +777,24 @@ export class MagentaVodClient {
         return stored;
       }
     }
+
+    let live: Magenta2LiveSession | null = null;
+    try {
+      live = await this.getLiveSession?.() ?? null;
+    } catch (error) {
+      this.logger.warn('magenta-vod', `Live-TV-Session konnte nicht gelesen werden: ${(error as Error).message}`);
+    }
+    if (live?.personaToken) {
+      try {
+        return await this.loginWithLiveSession(live);
+      } catch (error) {
+        this.logger.warn('magenta-vod', `Live-TV-Session für die Mediathek nicht nutzbar: ${(error as Error).message}`);
+      }
+    }
+
     const credentials = await this.getCredentials?.();
     if (!credentials) {
-      throw new AppError('MAGENTA_LOGIN_REQUIRED', 'Für die Mediathek werden E-Mail und Passwort benötigt. Bitte im MagentaTV-Konto anmelden.', 401);
+      throw new AppError('MAGENTA_LOGIN_REQUIRED', 'Die Mediathek-Session konnte nicht übernommen werden. Bitte den Telekom-Web-Login mit E-Mail und Passwort durchführen.', 401);
     }
     return this.loginWithCredentials(credentials.email, credentials.password);
   }

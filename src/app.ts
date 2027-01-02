@@ -12,7 +12,7 @@ import { RateLimiter } from './http/rate-limit.js';
 import { DiscoveryResponder } from './http/discovery.js';
 import { firstLanIPv4 } from './http/base-url.js';
 import { Runtime, type SourceContext } from './runtime.js';
-import { CredentialStore, MagentaSessionStore, SecretBox } from './security/secret-box.js';
+import { CredentialStore, MagentaSessionStore, MagentaVodSessionStore, SecretBox } from './security/secret-box.js';
 import { ChannelsService } from './services/channels-service.js';
 import { EpgService } from './services/epg-service.js';
 import { StatsService } from './services/stats-service.js';
@@ -120,6 +120,7 @@ export async function createApplication(options: CreateApplicationOptions): Prom
   }
 
   const magentaSession = new MagentaSessionStore(dataDir, box);
+  const magentaVodSession = new MagentaVodSessionStore(dataDir, box);
 
   function buildCredentialStore(kind: SourceKind): CredentialStore {
     if (kind === 'zattoo') return new CredentialStore(dataDir, box, env);
@@ -152,6 +153,8 @@ export async function createApplication(options: CreateApplicationOptions): Prom
         saveSession: (session) => (session ? magentaSession.save(session) : magentaSession.clear()),
         deviceId: configStore.get().deviceId,
         getCredentials: () => credentials.get(),
+        loadVodSession: () => magentaVodSession.load(),
+        saveVodSession: (session) => magentaVodSession.save(session),
       });
       return { kind, adapter: magentaAdapter, credentials, magentaAdapter };
     }
