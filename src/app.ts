@@ -16,6 +16,7 @@ import { CredentialStore, MagentaSessionStore, SecretBox } from './security/secr
 import { ChannelsService } from './services/channels-service.js';
 import { EpgService } from './services/epg-service.js';
 import { StatsService } from './services/stats-service.js';
+import { JellyfinVodService } from './services/jellyfin-vod-service.js';
 import { DemoAdapter } from './sources/demo-adapter.js';
 import type { SourceKind } from './domain/types.js';
 import type { SourceAdapter } from './sources/types.js';
@@ -149,6 +150,8 @@ export async function createApplication(options: CreateApplicationOptions): Prom
         widevine,
         loadSession: () => magentaSession.load(),
         saveSession: (session) => (session ? magentaSession.save(session) : magentaSession.clear()),
+        deviceId: configStore.get().deviceId,
+        getCredentials: () => credentials.get(),
       });
       return { kind, adapter: magentaAdapter, credentials, magentaAdapter };
     }
@@ -183,6 +186,12 @@ export async function createApplication(options: CreateApplicationOptions): Prom
     // Wird unten zugewiesen, sobald alle Services existieren.
     switchSource: () => Promise.reject(new Error('Quellenwechsel noch nicht bereit.')),
   };
+
+  const jellyfinVod = new JellyfinVodService({
+    dataDir,
+    getAdapter: () => sourceContext.magentaAdapter,
+    logger,
+  });
 
   const tuners = new TunerManager(configStore.get().tunerCount);
   const channels = new ChannelsService(
@@ -346,6 +355,7 @@ export async function createApplication(options: CreateApplicationOptions): Prom
     dashProxy,
     streams,
     stats,
+    jellyfinVod,
     runtime,
     logger,
     sourceInfo,

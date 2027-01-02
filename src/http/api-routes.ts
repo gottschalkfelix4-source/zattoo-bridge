@@ -8,6 +8,8 @@ import type { Runtime, SourceContext } from '../runtime.js';
 import type { ChannelsService } from '../services/channels-service.js';
 import type { EpgService } from '../services/epg-service.js';
 import type { StatsService } from '../services/stats-service.js';
+import type { JellyfinVodService } from '../services/jellyfin-vod-service.js';
+import type { VodItem } from '../domain/vod-types.js';
 import type { MagentaAdapter } from '../sources/magenta-adapter.js';
 import type { FfmpegRunner } from '../streaming/ffmpeg.js';
 import type { DashManifestProxy } from '../streaming/dash-manifest.js';
@@ -44,6 +46,7 @@ export interface ApiRouteDeps {
   dashProxy: DashManifestProxy;
   streams: StreamService;
   stats: StatsService;
+  jellyfinVod: JellyfinVodService;
   runtime: Runtime;
   logger: Logger;
   sourceInfo: () => Promise<SourceInfo[]>;
@@ -117,7 +120,7 @@ function sanitizedSettings(config: Readonly<ReturnType<ConfigStore['get']>>): Re
 }
 
 export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
-  const { configStore, source, channels, epg, tuners, ffmpeg, widevine, dashProxy, streams, stats, runtime, logger, sourceInfo } = deps;
+  const { configStore, source, channels, epg, tuners, ffmpeg, widevine, dashProxy, streams, stats, jellyfinVod, runtime, logger, sourceInfo } = deps;
   const startedAt = new Date().toISOString();
   // Bremst Login-/OTP-Versuche pro Client-IP (Schutz vor Rate-Limits und Durchprobieren).
   const sensitiveLimiter = new RateLimiter(5 * 60_000, 12);
@@ -524,6 +527,39 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
     const stopped = tuners.stopTuner(id);
     res.json({ ok: true, stopped });
   });
+
+  app.get('/api/vod', wrap(async (_req, res) => {
+    const catalog = await requireMagentaAdapter().fetchVodCatalog();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, catalog });
+  }));
+
+  app.post('/api/vod/login', wrap(async (req, res) => {
+    guardSensitive(req);
+    const adapter = requireMagentaAdapter();
+    const body = validate(CredentialsSchema, req.body ?? {});
+    try {
+      await source.credentials.save({ email: body.email, password: body.password });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENV_CREDENTIALS') throw error;
+    }
+    await adapter.loginVod(body.email, body.password);
+    res.json({ ok: true, configured: true, email: body.email });
+  }));
+
+  app.post('/api/vod/jellyfin/export', wrap(async (req, res) => {
+    const result = await jellyfinVod.exportLibrary(getBaseUrl(req, configStore.get()));
+    res.json({ ok: true, ...result });
+  }));
+
+  // Jellyfin liest diese URL direkt aus einer STRM-Datei und kann kein API-Token senden.
+  app.get('/stream/vod/:itemId', wrap(async (req, res) => {
+    const itemId = validate(z.string().min(1).max(300), req.params.itemId);
+    const player = req.query.player;
+    const playerUrl = validate(z.string().url().max(4000).optional(), typeof player === 'string' ? player : undefined);
+    const item: VodItem = { id: itemId, title: itemId, mediaType: 'movie', category: 'Magenta Mediathek', ...(playerUrl ? { playerUrl } : {}) };
+    await streams.handleVod(req, res, item);
+  }));
 
   // XMLTV / M3U für Medienserver (asynchron erzeugt, damit Streams nicht blockieren)
   app.get(['/epg.xml', '/xmltv.xml', '/guide.xml'], wrap(async (req, res) => {

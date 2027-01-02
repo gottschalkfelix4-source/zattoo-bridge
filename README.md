@@ -146,7 +146,7 @@ Für den Demo-Modus in Docker: `TVPROXY_SOURCE=demo` setzen.
 Es gibt ein einziges Projekt und ein einziges Docker-Image. Die Quelle wird in der Weboberfläche (**Einstellungen → Quelle**) gewählt und lässt sich **ohne Neustart** wechseln. Gespeicherte Anmeldungen und Caches bleiben je Quelle erhalten; laufende Streams werden beim Wechsel beendet. `TVPROXY_SOURCE` (`zattoo`, `magenta` oder `demo`) ist nur der Startwert beim allerersten Start – danach gewinnt die in `config.json` gespeicherte Wahl.
 
 - **Zattoo:** Anmeldung mit E-Mail/Benutzername und Passwort über die Web-API (siehe unten). Zugangsdaten werden lokal verschlüsselt gespeichert.
-- **MagentaTV 2.0:** Anmeldung über den offiziellen Telekom-Geräte-Login: In den Einstellungen → Konto auf **Mit Telekom-Gerätecode anmelden** klicken, im geöffneten Fenster bei `telekom.de/tv-login` mit dem Telekom-Konto anmelden und den 8-stelligen Code bestätigen. Es wird kein Passwort in der Bridge gespeichert. Nach erfolgreicher Bestätigung wird die MagentaTV-Sitzung verschlüsselt in `magenta-session.enc` gespeichert, sodass Neustarts und Quellenwechsel ohne erneuten Login funktionieren. Senderliste, Streams (DASH) und EPG laufen über die MagentaTV-2.0-/thePlatform-APIs; die Streams sind Widevine-geschützt und werden mit `widevine.wvd` / `pywidevine` entschlüsselt.
+- **MagentaTV 2.0:** Anmeldung über den offiziellen Telekom-Geräte-Login: In den Einstellungen → Konto auf **Mit Telekom-Gerätecode anmelden** klicken, im geöffneten Fenster bei `telekom.de/tv-login` mit dem Telekom-Konto anmelden und den 8-stelligen Code bestätigen. Es wird kein Passwort in der Bridge gespeichert. Nach erfolgreicher Bestätigung wird die MagentaTV-Sitzung verschlüsselt in `magenta-session.enc` gespeichert, sodass Neustarts und Quellenwechsel ohne erneuten Login funktionieren. Senderliste, Streams (DASH) und EPG laufen über die MagentaTV-2.0-/thePlatform-APIs; die Streams sind Widevine-geschützt und werden mit `widevine.wvd` / `pywidevine` entschlüsselt. Für die **Mediathek/VOD** steht zusätzlich die Seite **Mediathek** bereit: Dort wird der Telekom-Web-Login mit E-Mail/Passwort durchgeführt; die Zugangsdaten liegen verschlüsselt in `credentials-magenta.enc`.
 - **Demo:** Synthetische Sender, EPG und Teststream zum Ausprobieren ohne Konto.
 
 ## Manuell starten
@@ -200,6 +200,7 @@ Die Oberfläche zeigt die passenden Adressen mit der erkannten LAN-IP an. Über 
 3. Als **Tuner IP Address** die Geräteadresse inklusive Port eintragen, z. B. `http://192.168.1.20:8300` (Jellyfin erwartet an dieser Stelle eine URL).
 4. **TV Guide Data Providers → + → XMLTV** und die XMLTV-URL eintragen.
 5. Guide aktualisieren und die Sender unter **Map Channels** zuordnen, falls sie nicht automatisch zugeordnet wurden.
+6. **MagentaTV Mediathek:** Auf der Seite **Mediathek** den Telekom-Web-Login durchführen und **Jellyfin exportieren** wählen. Die Bridge erzeugt `data/jellyfin/Magenta Mediathek` mit STRM-Dateien, NFO-Metadaten, Filmen sowie Serien/Staffeln/Episoden. In Jellyfin diesen Ordner als separate Mediathek/Bibliothek einbinden. Die STRM-Dateien verweisen auf `/stream/vod/...`; Widevine-DASH wird über FFmpeg entschlüsselt. Der Datenordner muss für Jellyfin auf dem Unraid-Server mounted werden.
 
 ### Emby
 

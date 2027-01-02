@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import type { Channel, ResolvedStream } from '../domain/types.js';
+import type { VodItem } from '../domain/vod-types.js';
 import type { ConfigStore } from '../config.js';
 import { AppError } from '../errors.js';
 import type { SourceAdapter } from '../sources/types.js';
@@ -423,6 +424,102 @@ export class StreamService {
       this.logger.warn('stream', `Tuner ${lease.tuner + 1}: ${channel.name} konnte nicht gestartet werden [${appError.code}]: ${appError.message}${process ? ` – ${process.failureSummary()}` : ''}`);
       if (!headersSent && !res.headersSent) sendPlainError(res, appError.status || 502, appError.message);
       else if (!res.writableEnded) res.end();
+    }
+  }
+
+  /** Ein VOD-Angebot wird wie ein Live-Stream über FFmpeg als MPEG-TS ausgegeben. */
+  async handleVod(req: Request, res: Response, item: VodItem): Promise<void> {
+    if (!this.adapter.resolveVodStream) {
+      sendPlainError(res, 400, 'Die Mediathek ist nur mit der MagentaTV-Quelle verfügbar.');
+      return;
+    }
+    if (!this.ffmpeg.getStatus().available) {
+      sendPlainError(res, 503, 'FFmpeg ist nicht verfügbar. Bitte in den Einstellungen den FFmpeg-Pfad prüfen.');
+      return;
+    }
+    const client = clientAddress(req);
+    const lease = this.tuners.acquire({
+      channelId: `vod:${item.id}`,
+      channelName: item.title,
+      channelNumber: null,
+      quality: 'best',
+      streamType: item.mediaType === 'episode' ? 'vod' : 'vod',
+      client,
+    });
+    if (!lease) {
+      sendPlainError(res, 503, 'Alle Tuner sind belegt.');
+      return;
+    }
+    const controller = new AbortController();
+    let process: FfmpegProcess | null = null;
+    let finalized = false;
+    const finalize = (): void => {
+      if (finalized) return;
+      finalized = true;
+      lease.release();
+    };
+    const terminate = (): void => {
+      if (!process) return;
+      process.kill();
+      process.child.stdout?.destroy();
+      process.child.stderr?.destroy();
+    };
+    lease.setStop(() => {
+      if (!controller.signal.aborted) controller.abort();
+      terminate();
+      finalize();
+      if (!res.writableEnded && !res.destroyed) res.destroy();
+    });
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        if (!controller.signal.aborted) controller.abort();
+        terminate();
+        finalize();
+      }
+    });
+    try {
+      lease.setStage('resolving');
+      const resolved = await this.adapter.resolveVodStream(item.id, controller.signal, item.playerUrl);
+      if (controller.signal.aborted) throw new AppError('ABORTED', 'Der VOD-Stream wurde beendet.', 499);
+      lease.setStreamType(resolved.streamType);
+      lease.setStage('starting');
+      process = this.ffmpeg.start(resolved);
+      const exitPromise = new Promise<void>((resolve) => process!.once('exit', () => resolve()));
+      const firstChunk = await process.waitForFirstOutput(
+        this.configStore.get().streamStartTimeoutSec * 1000,
+        controller.signal,
+      );
+      if (controller.signal.aborted || res.destroyed) throw new AppError('ABORTED', 'Der VOD-Stream wurde beendet.', 499);
+      lease.setStage('streaming');
+      res.status(200);
+      res.setHeader('Content-Type', 'video/mp2t');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.flushHeaders();
+      lease.addBytes(firstChunk.length);
+      res.write(firstChunk);
+      process.child.stdout?.on('data', (chunk: Buffer) => lease.addBytes(chunk.length));
+      process.child.stdout?.pipe(res);
+      await exitPromise;
+      if (!res.writableEnded && !res.destroyed) res.end();
+    } catch (error) {
+      const aborted = controller.signal.aborted || res.destroyed;
+      terminate();
+      finalize();
+      if (aborted) {
+        if (!res.headersSent && !res.destroyed) res.status(499).type('text/plain').send('Stream beendet.\n');
+        else if (!res.writableEnded) res.end();
+        return;
+      }
+      const appError = error instanceof AppError
+        ? error
+        : new AppError('VOD_STREAM_FAILED', 'Der VOD-Stream konnte nicht gestartet werden.', 502);
+      this.logger.warn('stream', `VOD ${item.title} konnte nicht gestartet werden [${appError.code}]: ${appError.message}`);
+      if (!res.headersSent) sendPlainError(res, appError.status || 502, appError.message);
+      else if (!res.writableEnded) res.end();
+    } finally {
+      finalize();
     }
   }
 }

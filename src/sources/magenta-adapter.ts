@@ -12,6 +12,11 @@ import {
   type Magenta2DeviceLoginInfo,
   type Magenta2SessionSnapshot,
 } from './magenta2-client.js';
+import {
+  MagentaVodClient,
+  type MagentaVodSessionSnapshot,
+} from './magenta-vod-client.js';
+import type { VodCatalog, VodItem } from '../domain/vod-types.js';
 import type { ConnectOptions, SourceAdapter, StreamRequest } from './types.js';
 
 export interface MagentaAdapterOptions {
@@ -20,6 +25,11 @@ export interface MagentaAdapterOptions {
   createClient?: () => Magenta2Client;
   loadSession?: () => Promise<Magenta2SessionSnapshot | null>;
   saveSession?: (session: Magenta2SessionSnapshot | null) => Promise<void>;
+  deviceId?: string;
+  getCredentials?: () => Promise<import('../domain/types.js').Credentials | null>;
+  createVodClient?: () => MagentaVodClient;
+  loadVodSession?: () => Promise<MagentaVodSessionSnapshot | null>;
+  saveVodSession?: (session: MagentaVodSessionSnapshot | null) => Promise<void>;
 }
 
 function baseStatus(message = 'Noch keine MagentaTV-Anmeldung. Bitte per Telekom-Gerätecode anmelden.'): ProviderStatus {
@@ -44,6 +54,7 @@ export class MagentaAdapter implements SourceAdapter {
   private readonly logger: Logger;
   private readonly widevine?: WidevineService;
   private readonly client: Magenta2Client;
+  private readonly vodClient: MagentaVodClient;
   private status: ProviderStatus = baseStatus();
   private connectPromise: Promise<void> | null = null;
   private keepAliveTimer: NodeJS.Timeout | null = null;
@@ -57,6 +68,15 @@ export class MagentaAdapter implements SourceAdapter {
           logger: options.logger,
           loadSession: options.loadSession,
           saveSession: options.saveSession,
+        });
+    this.vodClient = options.createVodClient
+      ? options.createVodClient()
+      : new MagentaVodClient({
+          logger: options.logger,
+          deviceId: options.deviceId ?? '00000000',
+          getCredentials: options.getCredentials,
+          loadSession: options.loadVodSession,
+          saveSession: options.saveVodSession,
         });
   }
 
@@ -127,6 +147,7 @@ export class MagentaAdapter implements SourceAdapter {
 
   async init(): Promise<void> {
     try {
+      await this.vodClient.init();
       if (await this.client.loginWithStoredSession()) {
         this.applyConnected();
       } else {
@@ -234,6 +255,36 @@ export class MagentaAdapter implements SourceAdapter {
     this.stopKeepAlive();
     this.client.resetInMemory();
     this.status = baseStatus('Von MagentaTV abgemeldet.');
+  }
+
+  async loginVod(email: string, password: string): Promise<void> {
+    await this.vodClient.loginWithCredentials(email, password);
+  }
+
+  async fetchVodCatalog(): Promise<VodCatalog> {
+    return this.vodClient.fetchCatalog();
+  }
+
+  async fetchVodDetails(item: VodItem): Promise<VodItem[]> {
+    return this.vodClient.fetchVodDetails(item);
+  }
+
+  async resolveVodStream(itemId: string, signal?: AbortSignal, playerUrl?: string): Promise<ResolvedStream> {
+    const stream = await this.vodClient.resolveStream(itemId, playerUrl);
+    const resolved: ResolvedStream = {
+      url: stream.url,
+      streamType: stream.streamType,
+      headers: { ...stream.headers, ...(stream.licenseHeaders ?? {}) },
+      ...(stream.licenseUrl ? { licenseUrl: stream.licenseUrl } : {}),
+      drmLimitApplied: false,
+    };
+    if (stream.streamType === 'dash_widevine') {
+      if (!this.widevine) {
+        throw new AppError('WIDEVINE_NOT_CONFIGURED', 'Widevine ist für MagentaTV-VOD nicht eingerichtet.', 503);
+      }
+      return this.widevine.decrypt(resolved, signal);
+    }
+    return resolved;
   }
 
   async fetchChannels(): Promise<RawChannelCatalog> {

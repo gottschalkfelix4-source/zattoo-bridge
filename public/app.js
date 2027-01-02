@@ -40,6 +40,7 @@
     { route: 'epg', label: 'EPG & XMLTV', icon: 'calendar' },
     { route: 'stats', label: 'Statistik', icon: 'stats' },
     { route: 'hdhomerun', label: 'HDHomeRun', icon: 'hdhr' },
+    { route: 'vod', label: 'Mediathek', icon: 'server' },
     { route: 'settings', label: 'Einstellungen', icon: 'settings' },
   ];
 
@@ -49,6 +50,7 @@
     epg: { title: 'EPG & XMLTV', eyebrow: 'Programmführer' },
     stats: { title: 'Statistik', eyebrow: 'Nutzung & System' },
     hdhomerun: { title: 'HDHomeRun', eyebrow: 'Tuner-Emulation' },
+    vod: { title: 'Mediathek', eyebrow: 'MagentaTV VOD & Jellyfin' },
     settings: { title: 'Einstellungen', eyebrow: 'Konto & System' },
   };
 
@@ -115,6 +117,11 @@
     authToken: localStorage.getItem('tvproxy_api_token') || '',
     streamTests: {},
     stats: null,
+    vodCatalog: null,
+    vodLoading: false,
+    vodError: null,
+    vodExport: null,
+    vodBusy: false,
   };
 
   function providerName() {
@@ -545,6 +552,9 @@
           return;
         }
       }
+      if (state.page === 'vod' && status.app.source === 'magenta' && !state.vodCatalog && !state.vodLoading) {
+        void loadVodCatalog(true);
+      }
       if (state.page === 'channels') {
         const changed = state.lastChannelsFetchedAt !== status.channels.lastFetchedAt;
         const emptyButAvailable = state.channels.length === 0 && status.channels.enabled > 0;
@@ -800,6 +810,46 @@
       </section>`;
     },
 
+    vod() {
+      return `<section class="page-stack">
+        <section class="panel intro-panel">
+          <div class="intro-copy">
+            <h2>MagentaTV-Mediathek für Jellyfin</h2>
+            <p>Filme und Serien aus der Megathek als eigene Jellyfin-Bibliothek mit STRM-Dateien und NFO-Metadaten.</p>
+            <div class="summary-chips" id="vod-summary"></div>
+          </div>
+          <div class="panel-actions">
+            <button class="btn btn-sm btn-soft" type="button" data-action="vod-refresh">${svg('refresh')} Katalog laden</button>
+            <button class="btn btn-sm btn-primary" type="button" data-action="vod-export">${svg('server')} Jellyfin exportieren</button>
+          </div>
+        </section>
+        <div class="content-grid two-col">
+          <section class="panel">
+            <div class="panel-head"><div><h2>Telekom-Web-Login</h2></div><span id="vod-login-pill" class="status-pill"></span></div>
+            <p class="hint">Für die Mediathek werden E-Mail und Passwort des Telekom-Kontos benötigt. Der Live-TV-Gerätecode bleibt separat.</p>
+            <form id="vod-login-form" class="form-inline" autocomplete="off" novalidate>
+              <div class="form-grid">
+                <div class="form-row"><label for="vod-email">E-Mail oder Benutzername</label><input class="input" id="vod-email" type="text" autocomplete="username" spellcheck="false" placeholder="name@beispiel.de" required></div>
+                <div class="form-row"><label for="vod-password">Passwort</label><input class="input" id="vod-password" type="password" autocomplete="current-password" placeholder="Passwort eingeben" required></div>
+              </div>
+              <div class="account-actions"><button class="btn btn-primary" type="submit" id="vod-login-submit">${svg('shield')} Mediathek anmelden</button></div>
+            </form>
+            <p class="field-hint" id="vod-login-status"></p>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><div><h2>Jellyfin-Bibliothek</h2></div></div>
+            <p class="hint">Der Export erzeugt <strong>data/jellyfin/Magenta Mediathek</strong>. In Jellyfin diese Ordner als separate Mediathek einbinden.</p>
+            <div id="vod-export-result" class="account-state"></div>
+            <p class="field-hint">Widevine-DASH wird über FFmpeg und die Widevine-Konfiguration entschlüsselt.</p>
+          </section>
+        </div>
+        <section class="panel">
+          <div class="panel-head"><div><h2>VOD-Katalog</h2></div><span id="vod-catalog-meta" class="muted meta-text"></span></div>
+          <div id="vod-catalog" class="channel-list">${loadingBlock('Katalog wird geladen …')}</div>
+        </section>
+      </section>`;
+    },
+
     settings() {
       return `<section class="page-stack">
         <div class="content-grid settings-top-grid">
@@ -939,6 +989,7 @@
     updatePage();
     if (state.page === 'channels') void loadChannels(true);
     if (state.page === 'stats') void refreshData();
+    if (state.page === 'vod') void loadVodCatalog(true);
     window.scrollTo(0, 0);
   }
 
@@ -946,6 +997,147 @@
     if (route === 'channels') setupChannelsPage();
     else if (route === 'hdhomerun') setupHdhomerunPage();
     else if (route === 'settings') setupSettingsPage();
+    else if (route === 'vod') setupVodPage();
+  }
+
+  function setupVodPage() {
+    const form = document.getElementById('vod-login-form');
+    if (form) {
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        void loginVodAction();
+      });
+    }
+    const email = document.getElementById('vod-email');
+    if (email && state.status?.credentials?.email) email.value = state.status.credentials.email;
+  }
+
+  function renderVodCatalog() {
+    const root = document.getElementById('vod-catalog');
+    if (!root) return;
+    const isMagenta = state.status?.app?.source === 'magenta';
+    const meta = document.getElementById('vod-catalog-meta');
+    const summary = document.getElementById('vod-summary');
+    const loginStatus = document.getElementById('vod-login-status');
+    const loginPill = document.getElementById('vod-login-pill');
+    const exportResult = document.getElementById('vod-export-result');
+    if (loginPill) {
+      loginPill.textContent = state.status?.credentials?.configured ? 'Konto gespeichert' : 'Anmeldung nötig';
+      loginPill.className = `status-pill ${state.status?.credentials?.configured ? 'is-connected' : 'is-unconfigured'}`;
+    }
+    if (loginStatus) {
+      loginStatus.textContent = isMagenta
+        ? 'Der Web-Login wird für VOD-Streams und den Player-Endpunkt verwendet.'
+        : 'Wähle in den Einstellungen die Quelle MagentaTV.';
+    }
+    if (exportResult) {
+      exportResult.innerHTML = state.vodExport
+        ? `<span class="status-dot is-connected"></span><div><strong>Export abgeschlossen</strong><p>${escapeHtml(state.vodExport.fileCount)} STRM-Dateien · ${escapeHtml(state.vodExport.categoryCount)} Kategorien</p><p class="muted">${escapeHtml(state.vodExport.libraryPath)}</p></div>`
+        : '<span class="status-dot is-unconfigured"></span><div><strong>Noch kein Export</strong><p>Der Katalog wird als separate Jellyfin-Bibliothek geschrieben.</p></div>';
+    }
+    if (!isMagenta) {
+      root.innerHTML = emptyBlock({ icon: 'server', title: 'MagentaTV erforderlich', text: 'Wechsle in den Einstellungen zur Quelle MagentaTV.' });
+      if (meta) meta.textContent = 'Quelle nicht aktiv';
+      if (summary) summary.innerHTML = '';
+      return;
+    }
+    if (state.vodLoading) {
+      root.innerHTML = loadingBlock('Megathek-Katalog wird geladen …');
+      if (meta) meta.textContent = 'Lädt …';
+      return;
+    }
+    if (state.vodError) {
+      root.innerHTML = emptyBlock({ icon: 'alert', title: 'Katalog nicht verfügbar', text: state.vodError });
+      if (meta) meta.textContent = 'Fehler';
+      return;
+    }
+    const catalog = state.vodCatalog;
+    if (!catalog || !Array.isArray(catalog.categories) || catalog.categories.length === 0) {
+      root.innerHTML = emptyBlock({ icon: 'info', title: 'Keine VOD-Einträge', text: 'Der Megathek-Endpunkt lieferte keinen lesbaren Katalog.' });
+      if (meta) meta.textContent = 'Leer';
+      return;
+    }
+    const itemCount = Array.isArray(catalog.items) ? catalog.items.length : 0;
+    if (meta) meta.textContent = `${formatNumber(itemCount)} Medien · ${formatNumber(catalog.categories.length)} Kategorien`;
+    if (summary) {
+      summary.innerHTML = `<span class="chip">${svg('server')} ${escapeHtml(itemCount)} Medien</span><span class="chip">${svg('list')} ${escapeHtml(catalog.categories.length)} Kategorien</span>`;
+    }
+    root.innerHTML = catalog.categories.map((category) => {
+      const items = Array.isArray(category.items) ? category.items : [];
+      return `<section class="vod-category"><h3>${escapeHtml(category.title)}</h3><div class="info-tiles">${items.map((item) => {
+        const typeLabel = item.mediaType === 'episode' ? 'Episode' : item.mediaType === 'series' ? 'Serie' : item.mediaType === 'movie' ? 'Film' : 'Mediathek';
+        const episodeLabel = item.mediaType === 'episode' && item.season ? `Staffel ${item.season}${item.episode ? ` · Episode ${item.episode}` : ''}` : '';
+        return `<article class="info-tile"><div class="info-tile-icon">${svg(item.thumbnailUrl ? 'play' : 'server')}</div><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(typeLabel)}${episodeLabel ? ` · ${escapeHtml(episodeLabel)}` : ''}${item.year ? ` · ${escapeHtml(item.year)}` : ''}</p><p>${escapeHtml(item.description || 'Keine Beschreibung verfügbar.')}</p></article>`;
+      }).join('')}</div></section>`;
+    }).join('');
+  }
+
+  async function loadVodCatalog(showLoading = false) {
+    if (state.vodLoading) return;
+    if (state.status?.app?.source !== 'magenta') {
+      state.vodError = 'Die Mediathek ist nur mit der Quelle MagentaTV verfügbar.';
+      state.vodCatalog = null;
+      renderVodCatalog();
+      return;
+    }
+    state.vodLoading = true;
+    state.vodError = null;
+    if (showLoading) renderVodCatalog();
+    try {
+      const data = await api('/api/vod');
+      state.vodCatalog = data.catalog;
+    } catch (error) {
+      state.vodError = error.message || 'Der Mediathek-Katalog konnte nicht geladen werden.';
+    } finally {
+      state.vodLoading = false;
+      if (state.page === 'vod') renderVodCatalog();
+    }
+  }
+
+  async function loginVodAction() {
+    if (state.vodBusy) return;
+    const email = document.getElementById('vod-email')?.value.trim() || '';
+    const password = document.getElementById('vod-password')?.value || '';
+    if (!email || !password) {
+      toast('E-Mail und Passwort sind erforderlich.', 'error');
+      return;
+    }
+    state.vodBusy = true;
+    const submit = document.getElementById('vod-login-submit');
+    if (submit) submit.disabled = true;
+    try {
+      await api('/api/vod/login', { method: 'POST', body: { email, password } });
+      const passwordInput = document.getElementById('vod-password');
+      if (passwordInput) passwordInput.value = '';
+      toast('Telekom-Web-Login für die Mediathek erfolgreich.', 'success');
+      await refreshData();
+      await loadVodCatalog(true);
+    } catch (error) {
+      toast(error.message || 'Der Mediathek-Login ist fehlgeschlagen.', 'error');
+    } finally {
+      state.vodBusy = false;
+      if (submit) submit.disabled = false;
+      if (state.page === 'vod') renderVodCatalog();
+    }
+  }
+
+  async function exportVodAction() {
+    if (state.vodBusy) return;
+    if (state.status?.app?.source !== 'magenta') {
+      toast('Wechsle zuerst zur Quelle MagentaTV.', 'error');
+      return;
+    }
+    state.vodBusy = true;
+    try {
+      const result = await api('/api/vod/jellyfin/export', { method: 'POST', body: {} });
+      state.vodExport = result;
+      toast(`Jellyfin-Bibliothek exportiert: ${result.fileCount} STRM-Dateien.`, 'success');
+      renderVodCatalog();
+    } catch (error) {
+      toast(error.message || 'Der Jellyfin-Export ist fehlgeschlagen.', 'error');
+    } finally {
+      state.vodBusy = false;
+    }
   }
 
   function setupChannelsPage() {
@@ -1111,6 +1303,7 @@
     else if (state.page === 'stats') updateStatsPage();
     else if (state.page === 'hdhomerun') updateHdhomerunPage();
     else if (state.page === 'settings') updateSettingsPage();
+    else if (state.page === 'vod') renderVodCatalog();
   }
 
   function formatBytes(value) {
@@ -2606,6 +2799,12 @@
         break;
       case 'epg-refresh':
         void triggerEpgRefresh();
+        break;
+      case 'vod-refresh':
+        void loadVodCatalog(true);
+        break;
+      case 'vod-export':
+        void exportVodAction();
         break;
       case 'hdhr-tuner-dec': {
         const current = state.hdhr.tunerPending !== null ? state.hdhr.tunerPending : state.status?.settings?.tunerCount || 1;

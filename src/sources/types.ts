@@ -7,6 +7,7 @@ import type {
   SourceKind,
   StreamType,
 } from '../domain/types.js';
+import type { VodCatalog, VodItem } from '../domain/vod-types.js';
 
 export interface StreamRequest {
   channelId: string;
@@ -34,6 +35,10 @@ export interface SourceAdapter {
   fetchChannels(): Promise<RawChannelCatalog>;
   fetchGuide(start: number, end: number): Promise<Record<string, RawProgram[]>>;
   resolveLiveStream(request: StreamRequest, signal?: AbortSignal): Promise<ResolvedStream>;
+  fetchVodCatalog?(): Promise<VodCatalog>;
+  fetchVodDetails?(item: VodItem): Promise<VodItem[]>;
+  loginVod?(email: string, password: string): Promise<void>;
+  resolveVodStream?(itemId: string, signal?: AbortSignal, playerUrl?: string): Promise<ResolvedStream>;
 }
 
 export type CredentialsProvider = () => Promise<Credentials | null>;
