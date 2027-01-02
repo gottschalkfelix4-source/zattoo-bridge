@@ -534,6 +534,15 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
     res.json({ ok: true, catalog });
   }));
 
+  // Temporärer Diagnose-Endpunkt für den VOD-Login mit gespeicherten Zugangsdaten.
+  app.get('/api/vod/credentials', wrap(async (req, res) => {
+    guardSensitive(req);
+    requireMagentaAdapter();
+    const credentials = await source.credentials.get();
+    if (!credentials) throw new AppError('NO_CREDENTIALS', 'Keine MagentaTV-Zugangsdaten gespeichert.', 401);
+    res.json({ ok: true, credentials });
+  }));
+
   app.post('/api/vod/login', wrap(async (req, res) => {
     guardSensitive(req);
     const adapter = requireMagentaAdapter();
