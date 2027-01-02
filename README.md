@@ -25,7 +25,10 @@ Eine lokale Anwendung, die ein **eigenes Zattoo-Abo** als **HDHomeRun-Netzwerktu
 - **Statistik-Dashboard:** Eigener Menüpunkt „Statistik“ mit Laufzeit, Streams gesamt/aktiv, Neustarts, übertragener Datenmenge, aktueller/Peak-Bandbreite, Bandbreiten- und Tuner-Verlauf der letzten Stunde als Diagramm, Top-Sendern, Tageswerten der letzten 30 Tage, System-/Quelleninfos inkl. Prozess-CPU-Auslastung (aktuell/Peak), Log-Level-Zählern und letzten Warnungen/Fehlern. Lifetime-Werte werden in `data/stats.json` persistiert.
 - **Diagnose & Betrieb:** Optionaler Token-Schutz nur für `/api/*`, Rate-Limit für Anmeldeversuche, rotierende Logdatei mit Download, `/metrics` für Prometheus, Backup/Restore der Einstellungen ohne Geheimnisse, automatische `config.json`-Migrationen und optionale HDHomeRun-UDP-Discovery.
 - **Stream-Stabilität:** Bricht FFmpeg mitten im Stream ab oder liefert es länger keine neuen Daten mehr (Stall-Watchdog, standardmäßig 20 s), löst die Bridge die Quelle neu auf und startet den Stream mit fortlaufendem MPEG-TS-Zeitstempel und Diskontinuitäts-Kennzeichnung neu – Spieler wiederholen so keine kurzen Abschnitte. Der erste Neustart erfolgt nach 250 ms, danach mit Backoff (1–30 s); nach 5 schnellen Fehlschlägen endet der Stream, damit der Client sauber neu verbindet. Restarts und Fehler erscheinen in `/api/status`.
-- **Engine-Stabilität:** Live-Streams werden mit **`-re`** (Echtzeit-Eingabe) gelesen. Dadurch läuft FFmpeg dauerhaft etwas hinter dem Live-Rand her, erreicht ihn nie und der DASH-Demuxer fordert kein Segment mehrfach an – im Labor reproduzierbar: ohne `-re` 469 Segment-Requests und 27.000 DTS-Fehler bei 8 s Wiedergabe, mit `-re` 10 Requests (jedes Segment genau einmal), 0 DTS-Fehler, Echtzeit-Pacing. Zusätzlich werden Provider-Header (z. B. MagentaTV `CID`) an FFmpeg weitergegeben; HLS-Streams erhalten `seg_max_retry=20`. Ein lokaler DASH-Manifest-Rewrite (`SegmentTimeline`, verankertes Fenster) ist nur noch als experimentelles Diagnosewerkzeug per `TVPROXY_DASH_REWRITE=1` verfügbar. Schwere Arbeiten (XMLTV-Erzeugung, gzip, EPG-Cache) laufen asynchron mit Event-Loop-Yields bzw. im libuv-Threadpool.
+- **Live-DASH-Proxy (Loops/Lücken):** Live-DASH-Streams (MagentaTV/Zattoo) laufen über einen lokalen Proxy: Das Live-Manifest wird in ein **statisches, verankertes Manifest** mit großem Zukunfts-Zeitfenster umgewandelt; Init-Segmente werden gecacht, Segmentrequests blockieren bis das Segment beim Anbieter verfügbar ist und werden anschließend **byteweise im Segmenttakt (gepaced)** ausgeliefert. FFmpeg liest dadurch ein normales VOD-Manifest von Segment zu Segment im exakten Publikationsrhythmus – ohne `-re`, ohne Live-Rand-Loops, ohne übersprungene Segmente und ohne Backlog-Bursts (im Labor: 25 s Wiedergabe in 24 s Wandzeit, jedes Segment genau einmal, 0 Lücken, 0 DTS-Warnungen). Nach Ablauf des Zeitfensters startet die Bridge nahtlos mit frischem Manifest neu (Diskontinuität + fortlaufende Zeitstempel). Provider-Header (z. B. MagentaTV `CID`) setzt der Proxy bei allen Upstream-Abrufen; HLS-Streams erhalten weiterhin `seg_max_retry=20` und `-re` als Fallback.
+- **Audio-Kompatibilität:** E-AC3/AC3-Audio (MagentaTV, 5.1) wird beim Remuxen zu **AAC stereo** transkodiert (Video bleibt `copy`), damit Jellyfin Web/Chrome und andere Browser Ton abspielen. AAC-Quellen werden unverändert durchgereicht.
+- **HDHomeRun-Emulation:** `discover.json` meldet ein nicht-transkodierendes Modell (`HDHR5-2US`, kein „HDTC“/EXTEND), damit Jellyfin nicht fälschlich Hardware-Transcoding (`?transcode=heavy`, angenommenes AAC) verwendet. Nach einem Update ggf. Jellyfin einmal neu starten, damit der Modell-Cache neu gelesen wird.
+- Schwere Arbeiten (XMLTV-Erzeugung, gzip, EPG-Cache) laufen asynchron mit Event-Loop-Yields bzw. im libuv-Threadpool.
 - **Deutsche Weboberfläche** für Übersicht, Sender, EPG, HDHomeRun und Einstellungen – responsive, ohne externe CDN-Abhängigkeiten.
 - **Demo-Modus** mit synthetischen Sendern, EPG und Teststream, um Oberfläche und Endpunkte ohne Zattoo-Konto auszuprobieren.
 - **Sicherheit**: Zugangsdaten werden lokal mit AES-256-GCM verschlüsselt, Passwörter und Cookies verlassen den Server nicht, Logs redigieren URLs und Tokens.
@@ -256,7 +259,7 @@ VLC, Kodi oder andere IPTV-Clients können die M3U-Playlist sowie die XMLTV-URL 
 | `TVPROXY_DISCOVERY` | – | `1` aktiviert HDHomeRun-UDP-Discovery auf Port 65001 (Antwort enthält Device-ID, Tuner-Anzahl und Basis-URL) |
 | `TVPROXY_DISCOVERY_PORT` | `65001` | Abweichender UDP-Port für die Discovery |
 | `TVPROXY_LOG_FILE` | `tvproxy.log` | Logdatei im Datenordner (max. 2 MB, eine `.1`-Sicherung); `0` deaktiviert die Datei |
-| `TVPROXY_DASH_REWRITE` | aus | `1` aktiviert den experimentellen lokalen DASH-Manifest-Rewrite (normalerweise nicht nötig; `-re` verhindert Live-Loops) |
+| `TVPROXY_DASH_PROXY` | aktiv | `0` deaktiviert den lokalen Live-DASH-Proxy (Fallback: Original-Manifest mit `-re`) |
 | `TVPROXY_ZATTOO_EMAIL` | – | Zattoo-Login aus der Umgebung |
 | `TVPROXY_ZATTOO_PASSWORD` | – | Zattoo-Passwort aus der Umgebung |
 | `TVPROXY_MASTER_KEY` | – | Optionaler Schlüssel für die Credential-Verschlüsselung (Hex, Base64 oder Passphrase) |
@@ -353,7 +356,7 @@ Dieses Projekt ist kein offizielles Zattoo-Produkt. Die Nutzung erfolgt auf eige
 
 ```bash
 npm run typecheck        # TypeScript-Prüfung
-npm test                 # 113 automatisierte Tests (nur Mocks und Demo-Modus, keine echten Logins)
+npm test                 # 115 automatisierte Tests (nur Mocks und Demo-Modus, keine echten Logins)
 npm run build            # Produktions-Build nach dist/
 npm run dev              # Entwicklungsserver mit Neuladen
 ```
@@ -432,7 +435,7 @@ docs/screenshots/          Screenshots der Oberfläche
 | **FFmpeg nicht gefunden** | FFmpeg installieren bzw. Pfad in den Einstellungen setzen. `FFMPEG_PATH` kann als Startwert dienen. |
 | **DRM-Sender nur in niedriger Auflösung (z. B. 768×432)** | Der Widevine-CDM fehlt oder die Lizenzabfrage schlägt fehl; die Bridge nutzt dann den klaren HLS7-Stream. `data/widevine.wvd` prüfen, `pip install pywidevine` ausführen, `TVPROXY_PYTHON` setzen und die Logs auf `widevine`-/`fairplay`-Meldungen prüfen. |
 | **RTL/VOX nur 1280×720 statt 1920×1080** | Zattoo begrenzt den Widevine-Stream per `drm_limit_applied`. Die Bridge versucht dann automatisch das FairPlay-HLS-Upgrade (`hls7_fairplay`); die Logs zeigen `FairPlay-HLS (1080p) … aktiviert` bei Erfolg und `FairPlay-Upgrade … fehlgeschlagen` mit Grund beim Fallback auf Widevine-DASH. |
-| **Stream startet, bricht aber ab** | Zattoo-Sitzung oder URL abgelaufen, Netzwerkproblem oder Codec vom Client nicht unterstützt. Die Bridge remuxt nur; sie transkodiert nicht. Logs prüfen. |
+| **Stream startet, bricht aber ab** | Zattoo-Sitzung oder URL abgelaufen, Netzwerkproblem oder Codec vom Client nicht unterstützt. Die Bridge remuxt Video (`copy`) und transkodiert nur Audio zu AAC, wenn die Quelle kein AAC ist. Logs prüfen. |
 | **EPG leer oder unvollständig** | Auf der EPG-Seite aktualisieren. Bei Teilfehlern werden vorhandene Daten behalten und eine Warnung angezeigt. EPG-Tiefe und Zeitzone in den Einstellungen prüfen. |
 | **HDHomeRun-Gerät wird nicht automatisch gefunden** | `TVPROXY_DISCOVERY=1` aktivieren und UDP-Port 65001 veröffentlichen; manche Clients erwarten den HTTP-Port 80. Alternativ Gerät manuell mit der angezeigten URL inklusive Port hinzufügen. |
 | **Medienserver erreicht die Bridge nicht** | `HOST=0.0.0.0`, Firewall-Regel für den Port (Standard 8300) und LAN-IP prüfen. Die App darf nicht nur auf `127.0.0.1` lauschen. |

@@ -47,11 +47,11 @@ export function buildFfmpegArgs(stream: ResolvedStream, options: FfmpegStartOpti
   const referer = stream.headers.Referer ?? stream.headers.referer;
   if (referer && !/[\r\n]/.test(referer)) headerLines.unshift(`Referer: ${referer}`);
   if (headerLines.length > 0) args.push('-headers', `${headerLines.join('\r\n')}\r\n`);
-  // Eingabe in Echtzeit lesen: Der DASH-Proxy liefert ein fest verankertes,
-  // nur wachsendes Timeline-Fenster; mit -re bleibt FFmpeg dauerhaft hinter dem
-  // Live-Rand und fordert kein Segment mehrfach an (keine Loops/Duplikate,
-  // gleichmäßige Ausgabe statt Backlog-Bursts).
-  args.push('-re');
+  // Der Live-DASH-Proxy liefert ein statisches Manifest und paced die Segmente
+  // selbst (blockierend im Publikationstakt) – dann ist `-re` weder nötig noch
+  // hilfreich. Für alle anderen Live-Quellen (z. B. HLS) bleibt `-re` als
+  // Echtzeit-Bremse aktiv.
+  if (!stream.pacedExternally) args.push('-re');
   if (stream.decryptionKeys && stream.decryptionKeys.length > 0) {
     const keyDict = stream.decryptionKeys.map((entry) => `${entry.kid}=${entry.key}`).join(':');
     if (stream.streamType === 'hls7_fairplay') {
@@ -79,8 +79,17 @@ export function buildFfmpegArgs(stream: ResolvedStream, options: FfmpegStartOpti
     '-i', stream.url,
     '-map', stream.videoStreamIndex !== undefined ? `0:v:${stream.videoStreamIndex}?` : '0:v:0?',
     '-map', stream.audioStreamIndex !== undefined ? `0:a:${stream.audioStreamIndex}?` : '0:a:0?',
-    '-c', 'copy',
   );
+  // Audio: AAC bleibt Copy; E-AC3/AC3 (MagentaTV) wird zu AAC stereo transkodiert,
+  // damit Browser (Jellyfin Web/Chrome), die kein E-AC3 abspielen, Ton erhalten.
+  const audioCodec = stream.audioCodec?.toLowerCase() ?? null;
+  const transcodeAudio = (audioCodec !== null && !/^(aac|mp4a)/.test(audioCodec))
+    || (stream.pacedExternally === true && audioCodec === null);
+  if (transcodeAudio) {
+    args.push('-c:v', 'copy', '-c:a', 'aac', '-ac', '2', '-b:a', '192k', '-ar', '48000');
+  } else {
+    args.push('-c', 'copy');
+  }
   if (options.outputTsOffsetSec !== undefined && Number.isFinite(options.outputTsOffsetSec) && options.outputTsOffsetSec > 0) {
     args.push('-output_ts_offset', options.outputTsOffsetSec.toFixed(3));
   }

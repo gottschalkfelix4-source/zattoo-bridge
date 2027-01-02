@@ -99,6 +99,37 @@ describe('buildFfmpegArgs', () => {
     expect(headerString).toContain('\r\n');
   });
 
+  it('nutzt ohne -re den Live-DASH-Proxy (pacedExternally) und transkodiert E-AC3 zu AAC stereo', () => {
+    const proxied = buildFfmpegArgs({
+      url: 'http://127.0.0.1:9999/dash/token/manifest.mpd',
+      streamType: 'dash_widevine',
+      headers: {},
+      pacedExternally: true,
+      audioCodec: 'ec-3',
+      videoStreamIndex: 0,
+      audioStreamIndex: 1,
+    });
+    expect(proxied).not.toContain('-re');
+    expect(proxied).toContain('-c:v');
+    expect(proxied).toContain('-c:a');
+    expect(proxied[proxied.indexOf('-c:a') + 1]).toBe('aac');
+    expect(proxied[proxied.indexOf('-ac') + 1]).toBe('2');
+    const aac = buildFfmpegArgs({
+      url: 'http://127.0.0.1:9999/dash/token/manifest.mpd',
+      streamType: 'dash_widevine',
+      headers: {},
+      pacedExternally: true,
+      audioCodec: 'mp4a.40.2',
+    });
+    expect(aac).not.toContain('-re');
+    expect(aac).toContain('-c');
+    expect(aac[aac.indexOf('-c') + 1]).toBe('copy');
+    expect(aac).not.toContain('-c:a');
+    // Ohne Proxy (Fallback) bleibt -re aktiv.
+    const fallback = buildFfmpegArgs({ url: 'https://cdn.example/master.mpd', streamType: 'dash_widevine', headers: {} });
+    expect(fallback).toContain('-re');
+  });
+
   it('wählt die beste DASH-Repräsentation für Video und Audio', () => {
     const args = buildFfmpegArgs({
       url: 'https://cdn.example/master.mpd',

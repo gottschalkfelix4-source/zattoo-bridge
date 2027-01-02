@@ -126,6 +126,10 @@ export interface ResolvedStream {
   /** Beste Video-/Audio-Repräsentation im DASH-Manifest (FFmpeg-Streamindex). */
   videoStreamIndex?: number;
   audioStreamIndex?: number;
+  /** Audio-Codec der gewählten Repräsentation (z. B. `ec-3`, `mp4a.40.2`). */
+  audioCodec?: string | null;
+  /** True, wenn die Quelle über den lokalen DASH-Proxy bereits echtzeit-gepaced ist (kein `-re` nötig). */
+  pacedExternally?: boolean;
 }
 
 export type ConnectionState = 'unconfigured' | 'connecting' | 'connected' | 'error';

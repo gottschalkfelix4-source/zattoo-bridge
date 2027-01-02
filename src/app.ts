@@ -105,12 +105,12 @@ export async function createApplication(options: CreateApplicationOptions): Prom
 
   const widevine = new WidevineService({ dataDir, env, logger });
   const fairplay = new FairPlayProxy(logger);
-  // Manifest-Rewrite ist nur noch ein opt-in-Diagnosewerkzeug. Standardmäßig
-  // liest FFmpeg das Original-Manifest mit `-re` in Echtzeit (verhindert das
-  // wiederholte Anfordern des Live-Segments am Live-Rand).
-  const dashProxy = new DashManifestProxy(logger, env.TVPROXY_DASH_REWRITE === '1');
+  // Live-DASH-Proxy (statisches Manifest + gepacte Segmentauslieferung) ist der
+  // Standardweg für DASH-Streams; per TVPROXY_DASH_PROXY=0 abschaltbar (dann
+  // Original-URL + `-re`).
+  const dashProxy = new DashManifestProxy(logger, env.TVPROXY_DASH_PROXY !== '0');
   if (dashProxy.active) {
-    logger.info('dash', 'DASH-Manifest-Rewrite aktiv (opt-in via TVPROXY_DASH_REWRITE=1).');
+    logger.info('dash', 'Live-DASH-Proxy aktiv (statisches Manifest + gepacte Segmente).');
   }
   if (widevine.isConfigured()) {
     logger.info('widevine', `Widevine-Entschlüsselung aktiv (CDM: ${path.basename(widevine.deviceFile)}).`);

@@ -139,6 +139,50 @@ describe('StreamService: Watchdog und Neustarts', () => {
   });
 });
 
+class CleanExitFfmpegProcess extends FakeFfmpegProcess {
+  constructor() {
+    super();
+    setTimeout(() => {
+      if (!this.exited) {
+        this.exited = true;
+        this.emit('exit', { code: 0, signal: null, error: null });
+      }
+    }, 40);
+  }
+}
+
+describe('StreamService: Neustart bei regulärem Stream-Ende', () => {
+  it('startet neu, wenn FFmpeg mit Exit 0 endet (z. B. Manifestfenster zu Ende)', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'tvproxy-cleanend-'));
+    tempDirs.push(dir);
+    const configStore = await ConfigStore.load(dir);
+    const tuners = new TunerManager(2);
+    let starts = 0;
+    const ffmpeg = {
+      getStatus: () => ({ available: true, version: 'test', path: 'ffmpeg', error: null }),
+      start: () => {
+        starts += 1;
+        return new CleanExitFfmpegProcess() as unknown as FfmpegProcess;
+      },
+    } as unknown as FfmpegRunner;
+    const adapter = {
+      resolveLiveStream: vi.fn(async () => ({ url: 'https://example.test/live.ts', streamType: 'hls7', headers: {} })),
+    } as unknown as SourceAdapter;
+    const service = new StreamService(tuners, adapter, ffmpeg, configStore, new Logger(10, 'error'));
+    const res = new FakeResponse();
+    const req = { ip: '127.0.0.1', socket: { remoteAddress: '127.0.0.1' } } as never;
+    const handlePromise = service.handle(req, res as never, makeChannel());
+    const deadline = Date.now() + 6000;
+    while (starts < 2 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(starts).toBeGreaterThanOrEqual(2);
+    expect(adapter.resolveLiveStream.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(tuners.getSummary().totalRestarts).toBeGreaterThanOrEqual(1);
+    tuners.stopAll();
+    await handlePromise;
+    expect(tuners.getSummary().active).toBe(0);
+  });
+});
+
 describe('StreamService: Validierung vor Tuner-Belegung', () => {
   it('lehnt deaktivierte Sender mit 404 ab, ohne einen Tuner zu belegen', async () => {
     const { service, tuners, resolveLiveStream, req } = await setup();

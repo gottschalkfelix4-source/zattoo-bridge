@@ -40,9 +40,12 @@ export function registerHdhrRoutes(app: Express, deps: HdhrRouteDeps): void {
     res.json({
       FriendlyName: config.friendlyName,
       Manufacturer: 'Silicondust',
-      ModelNumber: 'HDTC-2US',
-      FirmwareName: 'hdhomerun3_atsc',
-      FirmwareVersion: '20190621',
+      // Bewusst KEIN "HDTC" (HDHomeRun EXTEND): Jellyfin erkennt daran
+      // Hardware-Transcoding und würde sonst ?transcode=heavy anfragen sowie
+      // Audio als AAC annehmen (führt bei E-AC3 zu Stille im Browser).
+      ModelNumber: 'HDHR5-2US',
+      FirmwareName: 'hdhomerun5_atsc',
+      FirmwareVersion: '20240101',
       DeviceID: config.deviceId,
       DeviceAuth: config.deviceAuth,
       BaseURL: `${base}/`,
@@ -112,7 +115,7 @@ export function registerHdhrRoutes(app: Express, deps: HdhrRouteDeps): void {
       '    <manufacturer>Silicondust</manufacturer>',
       '    <manufacturerURL>https://www.silicondust.com/</manufacturerURL>',
       '    <modelName>HDHomeRun</modelName>',
-      '    <modelNumber>HDTC-2US</modelNumber>',
+      '    <modelNumber>HDHR5-2US</modelNumber>',
       `    <serialNumber>${escapeXml(config.deviceId)}</serialNumber>`,
       `    <UDN>uuid:${escapeXml(config.deviceId)}</UDN>`,
       '  </device>',

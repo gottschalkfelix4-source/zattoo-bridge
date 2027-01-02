@@ -57,19 +57,28 @@ export class StreamService {
   }
 
   /**
-   * Leitet DASH-Manifeste über den lokalen Rewrite-Proxy (SegmentTimeline
-   * statt duration/startNumber), damit FFmpeg am Live-Rand keine Segmente
-   * mehrfach liest (Ursache für Loops/Ruckler).
+   * Leitet Live-DASH-Streams über den lokalen Proxy: Der liefert ein statisches,
+   * verankertes Manifest und paced die Segmente blockierend im Publikationstakt.
+   * FFmpeg liest dadurch lückenlos ohne Live-Rand-Loops (und ohne `-re`).
+   * Schlägt die Registrierung fehl, wird auf die Original-URL (+ `-re`) zurückgefallen.
    */
   private async prepareStream(stream: ResolvedStream): Promise<ResolvedStream> {
     if (!this.dashProxy?.active) return stream;
     if (stream.streamType !== 'dash' && stream.streamType !== 'dash_widevine') return stream;
     if (!/^https?:\/\//i.test(stream.url)) return stream;
     try {
-      const localUrl = await this.dashProxy.register(stream.url, stream.headers);
-      return { ...stream, url: localUrl };
+      const registration = await this.dashProxy.register(stream.url, stream.headers, stream.audioStreamIndex ?? 0);
+      if (!registration.proxied) return stream;
+      return {
+        ...stream,
+        url: registration.url,
+        // FFmpeg spricht nur mit dem lokalen Proxy; Provider-Header setzt der Proxy selbst.
+        headers: {},
+        pacedExternally: true,
+        audioCodec: registration.audioCodec,
+      };
     } catch (error) {
-      this.logger.warn('stream', `DASH-Manifest-Proxy nicht verfügbar, nutze Original-URL: ${(error as Error).message}`);
+      this.logger.warn('stream', `Live-DASH-Proxy nicht verfügbar, nutze Original-URL: ${(error as Error).message}`);
       return stream;
     }
   }
@@ -103,6 +112,7 @@ export class StreamService {
     const controller = new AbortController();
     let process: FfmpegProcess | null = null;
     let finalized = false;
+    let proxiedUrl: string | undefined;
     const finalize = (): void => {
       if (finalized) return;
       finalized = true;
@@ -127,6 +137,7 @@ export class StreamService {
         controller.signal,
       );
       const resolved = await this.prepareStream(resolvedRaw);
+      if (resolved.pacedExternally) proxiedUrl = resolved.url;
       lease.setStreamType(resolved.streamType);
       lease.setStage('starting');
       process = this.ffmpeg.start(resolved);
@@ -139,6 +150,7 @@ export class StreamService {
       return { ok: false, error: `${message}${process ? ` (${process.failureSummary()})` : ''}`, elapsedMs: Date.now() - startedAt };
     } finally {
       terminate();
+      this.dashProxy?.unregister(proxiedUrl);
       finalize();
     }
   }
@@ -227,10 +239,18 @@ export class StreamService {
 
     let consecutiveFailures = 0;
     let attempts = 0;
+    let proxiedUrl: string | undefined;
+    const releaseProxySession = (): void => {
+      if (proxiedUrl) {
+        this.dashProxy?.unregister(proxiedUrl);
+        proxiedUrl = undefined;
+      }
+    };
 
     try {
       while (!controller.signal.aborted && !res.destroyed) {
         attempts += 1;
+        releaseProxySession();
         const attemptStartedAt = Date.now();
         const isRestart = headersSent;
         let spawned: FfmpegProcess | null = null;
@@ -246,6 +266,7 @@ export class StreamService {
           );
           if (controller.signal.aborted) throw new AppError('ABORTED', 'Der Stream wurde beendet.', 499);
           const resolved = await this.prepareStream(resolvedRaw);
+          if (resolved.pacedExternally) proxiedUrl = resolved.url;
           lease.setStreamType(resolved.streamType);
           lease.setStage('starting');
 
@@ -329,7 +350,11 @@ export class StreamService {
             // Watchdog hat ausgelöst; Meldung wurde bereits geloggt.
             void info;
           } else if (info.code === 0) {
-            this.logger.info('stream', `Tuner ${lease.tuner + 1}: ${channel.name} regulär beendet (${elapsed}s, ${megabytes} MB).`);
+            // Bei Live-Streams bedeutet ein reguläres Ende (z. B. Ende des
+            // statischen Manifestfensters), dass mit frischer Quelle neu
+            // gestartet werden muss, solange der Client verbunden bleibt.
+            attemptFailure = 'Quelle beendet (Ende des Manifestfensters)';
+            this.logger.info('stream', `Tuner ${lease.tuner + 1}: ${channel.name} regulär beendet (${elapsed}s, ${megabytes} MB) – starte neu.`);
           } else {
             attemptFailure = spawned.failureSummary();
             this.logger.warn('stream', `Tuner ${lease.tuner + 1}: ${channel.name} unerwartet beendet (${elapsed}s, ${megabytes} MB, Exit ${info.code ?? 'unbekannt'}): ${attemptFailure}`);
@@ -376,11 +401,13 @@ export class StreamService {
         this.logger.warn('stream', `Tuner ${lease.tuner + 1}: ${channel.name} startet in ${delayLabel} neu (${failureText}).`);
         await waitDelay(delay);
       }
+      releaseProxySession();
       finalize();
       if (!res.writableEnded && !res.destroyed) res.end();
     } catch (error) {
       const aborted = controller.signal.aborted || res.destroyed;
       terminateProcess();
+      releaseProxySession();
       finalize();
       if (aborted) {
         if (!res.headersSent && !res.destroyed) {

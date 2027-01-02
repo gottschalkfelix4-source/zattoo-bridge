@@ -712,7 +712,7 @@
             </div>
             <div class="device-meta">
               <div class="meta-box"><span>Tuner</span><strong id="hdhr-device-tuners">–</strong></div>
-              <div class="meta-box"><span>Modell</span><strong>HDTC-2US</strong></div>
+              <div class="meta-box"><span>Modell</span><strong>HDHR5-2US</strong></div>
               <div class="meta-box"><span>Firmware</span><strong>20190621</strong></div>
               <div class="meta-box"><span>Status</span><strong id="hdhr-device-status">–</strong></div>
             </div>

@@ -135,7 +135,7 @@ describe('Demo-Betrieb: HDHomeRun, XMLTV und Tuner', () => {
 
   it('emuliert discover.json, lineup.json, lineup.xml, lineup_status.json und device.xml', async () => {
     const discover = await getJson<Record<string, unknown>>('/discover.json');
-    expect(discover).toMatchObject({ FriendlyName: 'HDHomeRun Bridge', Manufacturer: 'Silicondust', ModelNumber: 'HDTC-2US', TunerCount: 2 });
+    expect(discover).toMatchObject({ FriendlyName: 'HDHomeRun Bridge', Manufacturer: 'Silicondust', ModelNumber: 'HDHR5-2US', TunerCount: 2 });
     expect(String(discover.DeviceID)).toMatch(/^[0-9A-F]{8}$/);
     expect(String(discover.DeviceAuth)).toMatch(/^[0-9A-F]{32}$/);
     expect(String(discover.BaseURL)).toMatch(new RegExp(`^https?://.+:${port}/$`));
