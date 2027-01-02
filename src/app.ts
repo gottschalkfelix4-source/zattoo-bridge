@@ -340,6 +340,7 @@ export async function createApplication(options: CreateApplicationOptions): Prom
     tuners,
     ffmpeg,
     widevine,
+    dashProxy,
     streams,
     stats,
     runtime,

@@ -10,6 +10,7 @@ import type { EpgService } from '../services/epg-service.js';
 import type { StatsService } from '../services/stats-service.js';
 import type { MagentaAdapter } from '../sources/magenta-adapter.js';
 import type { FfmpegRunner } from '../streaming/ffmpeg.js';
+import type { DashManifestProxy } from '../streaming/dash-manifest.js';
 import type { WidevineService } from '../streaming/widevine.js';
 import type { StreamService } from '../streaming/stream-service.js';
 import type { TunerManager } from '../streaming/tuners.js';
@@ -40,6 +41,7 @@ export interface ApiRouteDeps {
   tuners: TunerManager;
   ffmpeg: FfmpegRunner;
   widevine: WidevineService;
+  dashProxy: DashManifestProxy;
   streams: StreamService;
   stats: StatsService;
   runtime: Runtime;
@@ -115,7 +117,7 @@ function sanitizedSettings(config: Readonly<ReturnType<ConfigStore['get']>>): Re
 }
 
 export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
-  const { configStore, source, channels, epg, tuners, ffmpeg, widevine, streams, stats, runtime, logger, sourceInfo } = deps;
+  const { configStore, source, channels, epg, tuners, ffmpeg, widevine, dashProxy, streams, stats, runtime, logger, sourceInfo } = deps;
   const startedAt = new Date().toISOString();
   // Bremst Login-/OTP-Versuche pro Client-IP (Schutz vor Rate-Limits und Durchprobieren).
   const sensitiveLimiter = new RateLimiter(5 * 60_000, 12);
@@ -268,6 +270,7 @@ export function registerApiRoutes(app: Express, deps: ApiRouteDeps): void {
       tuners: { ...tuners.getSummary(), items: tuners.list() },
       ffmpeg: ffmpeg.getStatus(),
       widevine: { configured: widevine.isConfigured() },
+      dashProxy: dashProxy.diagnostics(),
       sources: await sourceInfo(),
       settings: {
         tunerCount: configStore.get().tunerCount,

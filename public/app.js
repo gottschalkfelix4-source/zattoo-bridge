@@ -1257,6 +1257,7 @@
         ['Version', `${escapeHtml(app.name || '')} ${escapeHtml(app.version || '')}`],
         ['Plattform', `${escapeHtml(system.platform || '')}/${escapeHtml(system.arch || '')} · ${formatNumber(system.cpuCount || 0)} CPU-Kerne`],
         ['Speicher', `${escapeHtml(String(system.memoryRssMb ?? '–'))} MB RSS · ${escapeHtml(String(system.memoryHeapUsedMb ?? '–'))} MB Heap`],
+        ['CPU (Prozess)', `${escapeHtml(String(system.cpuPercent ?? 0))} % · Peak ${escapeHtml(String(system.cpuPeakPercent ?? 0))} % (100 % = 1 Kern)`],
         ['Host-Laufzeit', formatUptime(system.hostUptimeSeconds)],
         ['Tuner', `${formatNumber(tuners.active || 0)} / ${formatNumber(tuners.total || 0)} belegt · ${formatNumber(tuners.totalStreams || 0)} gestartet gesamt`],
         ['FFmpeg', ffmpeg.available ? `${escapeHtml(ffmpeg.version || 'verfügbar')} (${escapeHtml(ffmpeg.path || '')})` : `nicht verfügbar${ffmpeg.error ? `: ${escapeHtml(ffmpeg.error)}` : ''}`],

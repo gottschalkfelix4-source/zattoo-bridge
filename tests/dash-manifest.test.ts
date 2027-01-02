@@ -40,30 +40,49 @@ describe('rewriteDashManifest', () => {
     const ast = new Date(now - 10_000).toISOString();
     const xml = liveMpd({ availabilityStartTime: ast });
     const rewritten = rewriteDashManifest(xml, 'https://cdn.example/live/manifest.mpd', now);
-    expect(rewritten).toContain('<SegmentTimeline><S t="0" d="2000000" r="5"/></SegmentTimeline>');
+    // 10 s Ziel-Fenster bei 2-s-Segmenten = 5 Segmente, ein Segment Sicherheitsabstand zum Live-Rand.
+    expect(rewritten).toContain('<SegmentTimeline><S t="0" d="2000000" r="4"/></SegmentTimeline>');
     expect(rewritten).not.toMatch(/<SegmentTemplate[^>]*\sduration=/);
+    expect(rewritten).toContain('minimumUpdatePeriod="PT1S"');
     expect(rewritten).toContain('media="https://cdn.example/live/media/chunk-$RepresentationID$-$Number%05d$.m4s"');
     expect(rewritten).toContain('initialization="https://cdn.example/live/media/init-$RepresentationID$.mp4"');
     expect(rewritten).toContain('<BaseURL>https://cdn.example/live/media/</BaseURL>');
   });
 
-  it('verschiebt das Timeline-Fenster mit der Zeit und begrenzt es auf den Puffer', () => {
+  it('lässt das kleine Live-Fenster mit der Zeit gleiten', () => {
     const now = 1_800_000_000_000;
     const ast = new Date(now - 10_000).toISOString();
     const xml = liveMpd({ availabilityStartTime: ast });
     const later = rewriteDashManifest(xml, 'https://cdn.example/live/manifest.mpd', now + 20_000);
-    // 30s Puffer / 2s Segmente = 15 Segmente; Live-Rand bei Segment 16 → Fenster 2..16
-    expect(later).toContain('startNumber="2"');
-    expect(later).toContain('<SegmentTimeline><S t="2000000" d="2000000" r="14"/></SegmentTimeline>');
+    // Nach 30 s: Live-Rand Segment 15 (mit 1 Segment Abstand), Fenster 11..15
+    expect(later).toContain('startNumber="11"');
+    expect(later).toContain('<SegmentTimeline><S t="20000000" d="2000000" r="4"/></SegmentTimeline>');
   });
 
-  it('lässt bestehende SegmentTimelines intakt und macht URLs absolut', () => {
+  it('normalisiert bestehende SegmentTimelines auf das kleine Live-Fenster', () => {
     const now = 1_800_000_000_000;
     const ast = new Date(now - 10_000).toISOString();
     const xml = liveMpd({ availabilityStartTime: ast, withoutTimeline: false });
     const rewritten = rewriteDashManifest(xml, 'https://cdn.example/live/manifest.mpd', now);
-    expect(rewritten).toContain('<SegmentTimeline><S t="0" d="2000000" r="9"/></SegmentTimeline>');
+    // 10 Segmente vorhanden → letzte 5 Segmente (6..10) mit angepasster startNumber
+    expect(rewritten).toContain('startNumber="6"');
+    expect(rewritten).toContain('<SegmentTimeline><S t="10000000" d="2000000" r="4"/></SegmentTimeline>');
     expect(rewritten).toContain('media="https://cdn.example/live/media/chunk-$RepresentationID$-$Number%05d$.m4s"');
+  });
+
+  it('unterstützt XML-Namespace-Präfixe wie mpd:', () => {
+    const now = 1_800_000_000_000;
+    const ast = new Date(now - 10_000).toISOString();
+    const xml = `<?xml version="1.0"?>
+<mpd:MPD xmlns:mpd="urn:mpeg:dash:schema:mpd:2011" type="dynamic" availabilityStartTime="${ast}" timeShiftBufferDepth="PT30S" minimumUpdatePeriod="PT2S">
+  <mpd:Period start="PT0S"><mpd:AdaptationSet mimeType="video/mp4"><mpd:Representation id="0" bandwidth="1000">
+    <mpd:SegmentTemplate timescale="1000000" duration="2000000" initialization="init.mp4" media="chunk-$Number%05d$.m4s" startNumber="1"/>
+  </mpd:Representation></mpd:AdaptationSet></mpd:Period>
+</mpd:MPD>`;
+    const rewritten = rewriteDashManifest(xml, 'https://cdn.example/live/manifest.mpd', now);
+    expect(rewritten).toContain('<mpd:SegmentTimeline>');
+    expect(rewritten).toContain('<mpd:S ');
+    expect(rewritten).toContain('media="https://cdn.example/live/chunk-$Number%05d$.m4s"');
   });
 
   it('lässt duration-Templates unverändert (nur URLs absolut), wenn availabilityStartTime fehlt', () => {

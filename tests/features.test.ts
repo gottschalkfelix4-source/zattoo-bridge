@@ -191,7 +191,8 @@ describe('Streamtest, Metriken, Protokoll-Download', () => {
       widevine: { configured: boolean };
       sources: unknown[];
       logs: { counts: Record<string, number> };
-      system: { platform: string; arch: string; memoryRssMb: number; hostUptimeSeconds: number };
+      system: { platform: string; arch: string; memoryRssMb: number; hostUptimeSeconds: number; cpuPercent: number };
+      dashProxy: { active: boolean; entries: unknown[] };
     }>('/api/stats');
     expect(stats.app).toMatchObject({ source: 'demo', name: 'Zattoo HDHomeRun Bridge' });
     expect(stats.streams.total).toBeGreaterThanOrEqual(1);
@@ -206,6 +207,8 @@ describe('Streamtest, Metriken, Protokoll-Download', () => {
     expect(stats.system.memoryRssMb).toBeGreaterThan(0);
     expect(stats.system.platform).toBeTypeOf('string');
     expect(stats.system.hostUptimeSeconds).toBeGreaterThan(0);
+    expect(stats.system.cpuPercent).toBeTypeOf('number');
+    expect(stats.dashProxy).toMatchObject({ active: true });
   });
 
   it('liefert Prometheus-Metriken', async () => {

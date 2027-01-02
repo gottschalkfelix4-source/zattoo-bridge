@@ -78,6 +78,10 @@ export class StatsService {
   private readonly samples: ThroughputSample[] = [];
   private readonly startedAt = Date.now();
   private readonly now: () => number;
+  private lastCpuUsage = process.cpuUsage();
+  private lastCpuAt = Date.now();
+  private cpuPercent = 0;
+  private cpuPeakPercent = 0;
 
   constructor(
     private readonly tuners: TunerManager,
@@ -117,6 +121,8 @@ export class StatsService {
     this.tuners.on('stream-end', this.onStreamEnd);
     this.lastSampleAt = this.now();
     this.lastSampleBytes = this.tuners.getSummary().totalBytes;
+    this.lastCpuAt = this.now();
+    this.lastCpuUsage = process.cpuUsage();
     this.takeSample();
     this.sampleTimer = setInterval(() => this.tick(), this.sampleIntervalMs);
     this.sampleTimer.unref?.();
@@ -209,6 +215,14 @@ export class StatsService {
     if (kbps > this.data.peakKbps) this.data.peakKbps = kbps;
     this.samples.push({ t: now, active: summary.active, kbps });
     if (this.samples.length > this.maxSamples) this.samples.splice(0, this.samples.length - this.maxSamples);
+    // CPU-Auslastung des Node-Prozesses (100 % = ein voller Kern).
+    const cpuDelta = process.cpuUsage(this.lastCpuUsage);
+    const cpuElapsedUs = Math.max(1, (now - this.lastCpuAt) * 1000);
+    const cpuPercent = Math.round(((cpuDelta.user + cpuDelta.system) / cpuElapsedUs) * 1000) / 10;
+    this.lastCpuUsage = process.cpuUsage();
+    this.lastCpuAt = now;
+    this.cpuPercent = cpuPercent;
+    if (cpuPercent > this.cpuPeakPercent) this.cpuPeakPercent = cpuPercent;
   }
 
   private async tick(): Promise<void> {
@@ -259,6 +273,8 @@ export class StatsService {
         memoryHeapUsedMb: Math.round((memory.heapUsed / 1024 / 1024) * 10) / 10,
         memoryHeapTotalMb: Math.round((memory.heapTotal / 1024 / 1024) * 10) / 10,
         cpuCount: availableParallelism(),
+        cpuPercent: this.cpuPercent,
+        cpuPeakPercent: this.cpuPeakPercent,
         loadAverage: loadavg().map((value: number) => Math.round(value * 100) / 100),
         hostUptimeSeconds: Math.round(uptime()),
       },

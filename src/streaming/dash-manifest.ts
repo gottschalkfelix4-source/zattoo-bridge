@@ -3,17 +3,48 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { AppError } from '../errors.js';
 import type { Logger } from '../util/logger.js';
 
+export interface ManifestRewriteSummary {
+  dynamic: boolean;
+  hasAvailabilityStartTime: boolean;
+  timeShiftBufferDepthSec: number | null;
+  segmentTemplates: number;
+  segmentTimelines: number;
+  convertedTemplates: number;
+  normalizedTimelines: number;
+  segmentLists: number;
+  baseUrls: number;
+  firstMediaPattern: string | null;
+  rewrittenAt: string;
+}
+
 interface ManifestEntry {
   masterUrl: string;
   headers: Record<string, string>;
   expiresAt: number;
   lastManifest: string | null;
+  summary: ManifestRewriteSummary | null;
+  lastSuccessAt: string | null;
+  lastError: string | null;
+}
+
+export interface DashProxyDiagnostics {
+  active: boolean;
+  entries: Array<{
+    summary: ManifestRewriteSummary | null;
+    lastSuccessAt: string | null;
+    lastError: string | null;
+  }>;
 }
 
 const ENTRY_TTL_MS = 30 * 60_000;
 const FETCH_TIMEOUT_MS = 15_000;
-const MAX_WINDOW_SEGMENTS = 100;
+/** Kleines, gleitendes Live-Fenster: verhindert Backlog-Bursts und hält FFmpeg nahe am Live-Rand. */
+const TARGET_WINDOW_SECONDS = 10;
+const MAX_WINDOW_SEGMENTS = 8;
 const DEFAULT_BUFFER_SECONDS = 60;
+const LIVE_UPDATE_PERIOD = 'PT1S';
+/** Optionales XML-Namespace-Präfix wie `mpd:`. */
+const NS = '(?:[\\w.-]+:)?';
 
 interface XmlAttr {
   name: string;
@@ -90,18 +121,94 @@ function absolutizeTemplateUrls(attrs: XmlAttr[], baseUrl: string): void {
   }
 }
 
-function buildTimeline(duration: number, timescale: number, startNumber: number, nowMs: number, availabilityStartMs: number, bufferSeconds: number): { timeline: string; startNumber: number } | null {
+function buildTimeline(
+  duration: number,
+  timescale: number,
+  startNumber: number,
+  nowMs: number,
+  availabilityStartMs: number,
+  bufferSeconds: number,
+  prefix = '',
+): { timeline: string; startNumber: number } | null {
   if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(timescale) || timescale <= 0) return null;
   const segmentDurationSec = duration / timescale;
   const elapsedSec = Math.max(0, (nowMs - availabilityStartMs) / 1000);
-  const edge = startNumber + Math.floor(elapsedSec / segmentDurationSec);
-  const windowCount = Math.max(2, Math.min(MAX_WINDOW_SEGMENTS, Math.ceil(bufferSeconds / segmentDurationSec) || 30));
+  // Ein Segment Sicherheitsabstand zum Live-Rand, damit das letzte Segment
+  // beim Upstream bereits vollständig verfügbar ist.
+  const edge = startNumber + Math.max(0, Math.floor(elapsedSec / segmentDurationSec) - 1);
+  const available = Math.max(1, Math.ceil(bufferSeconds / segmentDurationSec) || TARGET_WINDOW_SECONDS);
+  const desired = Math.ceil(TARGET_WINDOW_SECONDS / segmentDurationSec) || 4;
+  const windowCount = Math.max(2, Math.min(MAX_WINDOW_SEGMENTS, available, desired));
   const windowStart = Math.max(startNumber, edge - windowCount + 1);
   const count = Math.max(1, edge - windowStart + 1);
   const firstTime = Math.round((windowStart - startNumber) * duration);
   return {
     startNumber: windowStart,
-    timeline: `<SegmentTimeline><S t="${firstTime}" d="${duration}" r="${count - 1}"/></SegmentTimeline>`,
+    timeline: `<${prefix}SegmentTimeline><${prefix}S t="${firstTime}" d="${duration}" r="${count - 1}"/></${prefix}SegmentTimeline>`,
+  };
+}
+
+/** Normalisiert eine bestehende SegmentTimeline auf ein kompaktes Fenster der letzten Segmente. */
+function normalizeTimeline(
+  inner: string,
+  startNumber: number,
+  timescale: number,
+  bufferSeconds: number,
+  prefix = '',
+): { timeline: string; startNumber: number } | null {
+  const entries: Array<{ t: number; d: number; count: number }> = [];
+  const pattern = new RegExp(`<${NS}S\\b([^>]*?)\\/?>`, 'gi');
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(inner)) !== null) {
+    const attrs = parseAttrs(match[1] ?? '');
+    const t = Number(attrValue(attrs, 't') ?? '0');
+    const d = Number(attrValue(attrs, 'd') ?? '0');
+    const r = Number(attrValue(attrs, 'r') ?? '0');
+    if (!Number.isFinite(t) || !Number.isFinite(d) || d <= 0) continue;
+    const count = Number.isFinite(r) && r >= 0 ? Math.min(r + 1, 10_000_000) : 1;
+    entries.push({ t, d, count });
+  }
+  if (entries.length === 0) return null;
+  const last = entries[entries.length - 1]!;
+  const safeTimescale = Number.isFinite(timescale) && timescale > 0 ? timescale : 1;
+  const lastDurationSec = last.d / safeTimescale;
+  const desired = Math.ceil(TARGET_WINDOW_SECONDS / lastDurationSec) || 4;
+  const limit = Math.max(2, Math.min(MAX_WINDOW_SEGMENTS, Math.ceil(bufferSeconds / lastDurationSec) || desired, desired));
+  const totalCount = entries.reduce((sum, entry) => sum + entry.count, 0);
+  const windowCount = Math.max(1, Math.min(limit, totalCount));
+  let skip = totalCount - windowCount;
+  const selected: Array<{ t: number; d: number }> = [];
+  for (const entry of entries) {
+    if (skip >= entry.count) {
+      skip -= entry.count;
+      continue;
+    }
+    const offset = skip;
+    skip = 0;
+    const available = entry.count - offset;
+    const take = Math.min(available, windowCount - selected.length);
+    for (let index = 0; index < take; index += 1) {
+      selected.push({ t: entry.t + (offset + index) * entry.d, d: entry.d });
+    }
+    if (selected.length >= windowCount) break;
+  }
+  if (selected.length === 0) return null;
+  const parts: string[] = [];
+  let index = 0;
+  while (index < selected.length) {
+    const current = selected[index]!;
+    let run = 1;
+    while (
+      index + run < selected.length
+      && selected[index + run]!.d === current.d
+      && selected[index + run]!.t === current.t + run * current.d
+    ) run += 1;
+    parts.push(`<${prefix}S t="${current.t}" d="${current.d}"${run > 1 ? ` r="${run - 1}"` : ''}/>`);
+    index += run;
+  }
+  return {
+    startNumber: startNumber + (totalCount - selected.length),
+    timeline: `<${prefix}SegmentTimeline>${parts.join('')}</${prefix}SegmentTimeline>`,
   };
 }
 
@@ -109,66 +216,120 @@ function buildTimeline(duration: number, timescale: number, startNumber: number,
  * Schreibt ein DASH-Manifest für die Wiedergabe durch FFmpeg um:
  * - macht relative URLs absolut (Manifest wird über lokalen Proxy geladen),
  * - wandelt Live-`SegmentTemplate` mit `duration`/`startNumber` in eine
- *   `SegmentTimeline` um.
- *
- * Hintergrund: Der FFmpeg-DASH-Demuxer fordert bei Live-Manifesten ohne
- * SegmentTimeline das aktuelle Segment am Live-Rand immer wieder neu an und
- * erzeugt dadurch duplizierte Pakete mit kaputten Zeitstempeln (ruckeln/Loops).
- * Mit SegmentTimeline lädt FFmpeg jedes Segment genau einmal.
+ *   `SegmentTimeline` um und normalisiert bestehende Timelines.
  */
-export function rewriteDashManifest(xml: string, mpdUrl: string, nowMs: number = Date.now()): string {
-  const mpdTag = /<MPD\b[^>]*>/i.exec(xml)?.[0];
-  if (!mpdTag) return xml;
-  const mpdAttrs = parseAttrs(mpdTag.replace(/^<MPD\b/i, '').replace(/>$/, ''));
+export function rewriteDashManifestWithInfo(
+  xml: string,
+  mpdUrl: string,
+  nowMs: number = Date.now(),
+): { manifest: string; summary: ManifestRewriteSummary } {
+  const summary: ManifestRewriteSummary = {
+    dynamic: false,
+    hasAvailabilityStartTime: false,
+    timeShiftBufferDepthSec: null,
+    segmentTemplates: 0,
+    segmentTimelines: 0,
+    convertedTemplates: 0,
+    normalizedTimelines: 0,
+    segmentLists: 0,
+    baseUrls: 0,
+    firstMediaPattern: null,
+    rewrittenAt: new Date(nowMs).toISOString(),
+  };
+  const mpdTag = new RegExp(`<${NS}MPD\\b[^>]*>`, 'i').exec(xml)?.[0];
+  if (!mpdTag) return { manifest: xml, summary };
+  const mpdTagName = new RegExp(`^<(${NS}MPD)\\b`, 'i').exec(mpdTag)?.[1] ?? 'MPD';
+  const mpdAttrs = parseAttrs(mpdTag.replace(new RegExp(`^<${NS}MPD\\b`, 'i'), '').replace(/>$/, ''));
   const isDynamic = (attrValue(mpdAttrs, 'type') ?? '').toLowerCase() === 'dynamic';
-  const availabilityStartMs = Date.parse(attrValue(mpdAttrs, 'availabilityStartTime') ?? '');
+  const availabilityStartText = attrValue(mpdAttrs, 'availabilityStartTime');
+  const availabilityStartMs = availabilityStartText ? Date.parse(availabilityStartText) : NaN;
   const bufferSeconds = parseIsoDurationSeconds(attrValue(mpdAttrs, 'timeShiftBufferDepth')) ?? DEFAULT_BUFFER_SECONDS;
+  summary.dynamic = isDynamic;
+  summary.hasAvailabilityStartTime = Number.isFinite(availabilityStartMs);
+  summary.timeShiftBufferDepthSec = parseIsoDurationSeconds(attrValue(mpdAttrs, 'timeShiftBufferDepth'));
+  // Schnellere Manifest-Aktualisierung, damit das kleine Live-Fenster flüssig gleitet.
+  if (isDynamic) setAttr(mpdAttrs, 'minimumUpdatePeriod', LIVE_UPDATE_PERIOD);
 
-  // Basis-URL: erste BaseURL relativ zum Manifest auf absolute URL auflösen.
   let baseUrl = mpdUrl;
-  let output = xml.replace(/<BaseURL\b[^>]*>([^<]*)<\/BaseURL>/i, (full, inner: string) => {
-    if (!inner.trim()) return full;
-    baseUrl = resolveUrl(inner.trim(), mpdUrl);
-    return full.replace(inner, encodeXml(baseUrl));
-  });
-  // Falls vor dem ersten SegmentTemplate noch BaseURLs in Period/AdaptationSet stehen,
-  // werden relative Templates über `baseUrl` aufgelöst (oben bereits gesetzt).
+  let output = xml.replace(mpdTag, `<${mpdTagName}${serializeAttrs(mpdAttrs)}>`).replace(
+    new RegExp(`<(${NS}BaseURL)\\b[^>]*>([^<]*)<\\/\\1>`, 'i'),
+    (full, _tag: string, inner: string) => {
+      summary.baseUrls += 1;
+      if (!inner.trim()) return full;
+      baseUrl = resolveUrl(inner.trim(), mpdUrl);
+      return full.replace(inner, encodeXml(baseUrl));
+    },
+  );
 
-  output = output.replace(/<SegmentTemplate\b([^>]*?)(\/>|>([\s\S]*?)<\/SegmentTemplate>)/gi, (full, rawAttrs: string, _close: string, inner?: string) => {
+  const templatePattern = new RegExp(
+    `<(${NS}SegmentTemplate)\\b([^>]*?)(\\/>|>([\\s\\S]*?)<\\/\\1>)`,
+    'gi',
+  );
+  output = output.replace(templatePattern, (_full, tagName: string, rawAttrs: string, close: string, inner?: string) => {
+    summary.segmentTemplates += 1;
     const attrs = parseAttrs(rawAttrs);
     absolutizeTemplateUrls(attrs, baseUrl);
     const media = attrValue(attrs, 'media');
+    if (media && !summary.firstMediaPattern) {
+      try {
+        const patternUrl = new URL(decodeXml(media));
+        summary.firstMediaPattern = `${patternUrl.pathname}${patternUrl.search ? '?...' : ''}`.slice(0, 180);
+      } catch {
+        summary.firstMediaPattern = '(unlesbar)';
+      }
+    }
     const durationText = attrValue(attrs, 'duration');
     const timescaleText = attrValue(attrs, 'timescale');
     const startNumberText = attrValue(attrs, 'startNumber');
-    const hasTimeline = Boolean(inner && /<SegmentTimeline\b/i.test(inner));
-    if (hasTimeline || !media || durationText === null) {
-      // Nichts umzuwandeln: Tag mit absolutisierten URLs zurückgeben.
-      if (inner !== undefined) return `<SegmentTemplate${serializeAttrs(attrs)}>${inner}</SegmentTemplate>`;
-      return `<SegmentTemplate${serializeAttrs(attrs)}/>`;
+    const parsedStart = Number(startNumberText ?? '1');
+    const startNumber = Number.isFinite(parsedStart) ? parsedStart : 1;
+    const timescale = Number(timescaleText ?? '1');
+    const hasTimeline = Boolean(inner && new RegExp(`<${NS}SegmentTimeline\\b`, 'i').test(inner));
+    const selfClosing = close === '/>';
+    const prefix = tagName.includes(':') ? tagName.slice(0, tagName.indexOf(':') + 1) : '';
+
+    if (hasTimeline) {
+      summary.segmentTimelines += 1;
+      const normalized = normalizeTimeline(inner ?? '', startNumber, timescale, bufferSeconds, prefix);
+      if (normalized) {
+        summary.normalizedTimelines += 1;
+        setAttr(attrs, 'startNumber', String(normalized.startNumber));
+        return `<${tagName}${serializeAttrs(attrs)}>${normalized.timeline}</${tagName}>`;
+      }
+      return `<${tagName}${serializeAttrs(attrs)}>${inner ?? ''}</${tagName}>`;
+    }
+    if (!media || durationText === null || (!selfClosing && inner !== undefined && inner.trim() !== '')) {
+      return selfClosing ? `<${tagName}${serializeAttrs(attrs)}/>` : `<${tagName}${serializeAttrs(attrs)}>${inner ?? ''}</${tagName}>`;
     }
     if (!isDynamic || !Number.isFinite(availabilityStartMs)) {
-      if (inner !== undefined) return `<SegmentTemplate${serializeAttrs(attrs)}>${inner}</SegmentTemplate>`;
-      return `<SegmentTemplate${serializeAttrs(attrs)}/>`;
+      return selfClosing ? `<${tagName}${serializeAttrs(attrs)}/>` : `<${tagName}${serializeAttrs(attrs)}>${inner ?? ''}</${tagName}>`;
     }
-    const duration = Number(durationText);
-    const timescale = Number(timescaleText ?? '1');
-    const startNumber = Number(startNumberText ?? '1');
-    const built = buildTimeline(duration, timescale, Number.isFinite(startNumber) ? startNumber : 1, nowMs, availabilityStartMs, bufferSeconds);
-    if (!built) return `<SegmentTemplate${serializeAttrs(attrs)}/>`;
+    const built = buildTimeline(Number(durationText), timescale, startNumber, nowMs, availabilityStartMs, bufferSeconds, prefix);
+    if (!built) return `<${tagName}${serializeAttrs(attrs)}/>`;
+    summary.convertedTemplates += 1;
     removeAttr(attrs, 'duration');
     setAttr(attrs, 'startNumber', String(built.startNumber));
-    return `<SegmentTemplate${serializeAttrs(attrs)}>${built.timeline}</SegmentTemplate>`;
+    return `<${tagName}${serializeAttrs(attrs)}>${built.timeline}</${tagName}>`;
   });
 
-  // SegmentList-/Initialization-Tags ebenfalls absolut machen.
-  output = output.replace(/<(SegmentURL|Initialization)\b([^>]*?)\/?>/gi, (full, tag: string, rawAttrs: string) => {
-    const attrs = parseAttrs(rawAttrs);
-    absolutizeTemplateUrls(attrs, baseUrl);
-    return `<${tag}${serializeAttrs(attrs)}/>`;
-  });
+  // SegmentList-/SegmentURL-/Initialization-Tags absolut machen.
+  const segmentListPattern = new RegExp(`<${NS}SegmentList\\b`, 'gi');
+  summary.segmentLists = (output.match(segmentListPattern) ?? []).length;
+  output = output.replace(
+    new RegExp(`<(${NS}(?:SegmentURL|Initialization))\\b([^>]*?)\\/?>`, 'gi'),
+    (_full, tagName: string, rawAttrs: string) => {
+      const attrs = parseAttrs(rawAttrs);
+      absolutizeTemplateUrls(attrs, baseUrl);
+      return `<${tagName}${serializeAttrs(attrs)}/>`;
+    },
+  );
 
-  return output;
+  return { manifest: output, summary };
+}
+
+/** Einfache Fassade für Aufrufer, die nur das umgeschriebene Manifest brauchen. */
+export function rewriteDashManifest(xml: string, mpdUrl: string, nowMs: number = Date.now()): string {
+  return rewriteDashManifestWithInfo(xml, mpdUrl, nowMs).manifest;
 }
 
 /**
@@ -210,8 +371,22 @@ export class DashManifestProxy {
       headers: { ...headers },
       expiresAt: Date.now() + ENTRY_TTL_MS,
       lastManifest: null,
+      summary: null,
+      lastSuccessAt: null,
+      lastError: null,
     });
     return `http://127.0.0.1:${port}/dash/${token}/manifest.mpd`;
+  }
+
+  diagnostics(): DashProxyDiagnostics {
+    return {
+      active: this.enabled,
+      entries: [...this.entries.values()].slice(-6).map((entry) => ({
+        summary: entry.summary,
+        lastSuccessAt: entry.lastSuccessAt,
+        lastError: entry.lastError,
+      })),
+    };
   }
 
   close(): void {
@@ -256,6 +431,13 @@ export class DashManifestProxy {
     return this.starting;
   }
 
+  private logSummary(summary: ManifestRewriteSummary): void {
+    this.logger.info(
+      'dash',
+      `Manifest umgeschrieben: type=${summary.dynamic ? 'dynamic' : 'static'} ast=${summary.hasAvailabilityStartTime ? 'ja' : 'nein'} puffer=${summary.timeShiftBufferDepthSec ?? '?'}s templates=${summary.segmentTemplates} timelines=${summary.segmentTimelines} konvertiert=${summary.convertedTemplates} normalisiert=${summary.normalizedTimelines} segmentLists=${summary.segmentLists} baseUrls=${summary.baseUrls} media=${summary.firstMediaPattern ?? '?'}`,
+    );
+  }
+
   private async handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const send = (status: number, body: string, contentType: string): void => {
       if (res.headersSent) {
@@ -289,12 +471,18 @@ export class DashManifestProxy {
         });
         if (!response.ok) throw new Error(`Upstream HTTP ${response.status}`);
         const xml = await response.text();
-        const rewritten = rewriteDashManifest(xml, response.url || entry.masterUrl, Date.now());
-        entry.lastManifest = rewritten;
+        const { manifest, summary } = rewriteDashManifestWithInfo(xml, response.url || entry.masterUrl, Date.now());
+        const firstSuccess = entry.summary === null;
+        entry.lastManifest = manifest;
+        entry.summary = summary;
+        entry.lastSuccessAt = new Date().toISOString();
+        entry.lastError = null;
         entry.expiresAt = Date.now() + ENTRY_TTL_MS;
-        send(200, rewritten, 'application/dash+xml; charset=utf-8');
+        if (firstSuccess) this.logSummary(summary);
+        send(200, manifest, 'application/dash+xml; charset=utf-8');
       } catch (error) {
         const message = error instanceof Error ? error.message : 'unbekannter Fehler';
+        entry.lastError = message;
         this.logger.warn('dash', `Manifest-Abruf fehlgeschlagen: ${message}`);
         if (entry.lastManifest) {
           // Letztes gültiges Manifest weiterliefern, damit laufende Streams
