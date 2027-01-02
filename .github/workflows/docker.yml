@@ -30,6 +30,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Verify live DASH throughput and HLS remux
+        run: node scripts/verify-dash-live.mjs 90
       - run: npm audit --omit=dev
       - name: Validate Unraid template
         run: python3 -c "import xml.etree.ElementTree as ET; t=ET.parse('unraid/bridge.xml'); assert t.findtext('Repository') == 'ghcr.io/gottschalkfelix4-source/zattoo-hdhomerun-bridge:latest'; assert t.findtext('Name') == 'hdhomerun-bridge'; assert any(c.get('Target') == 'TVPROXY_SOURCE' and c.get('Default') == 'zattoo' for c in t.getroot().findall('Config'))"

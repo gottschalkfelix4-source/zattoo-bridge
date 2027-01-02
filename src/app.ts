@@ -105,12 +105,12 @@ export async function createApplication(options: CreateApplicationOptions): Prom
 
   const widevine = new WidevineService({ dataDir, env, logger });
   const fairplay = new FairPlayProxy(logger);
-  // Live-DASH-Proxy (statisches Manifest + gepacte Segmentauslieferung) ist der
+  // Live-DASH-Proxy (statisches Manifest + Warten auf Segmentverfügbarkeit) ist der
   // Standardweg für DASH-Streams; per TVPROXY_DASH_PROXY=0 abschaltbar (dann
   // Original-URL + `-re`).
   const dashProxy = new DashManifestProxy(logger, env.TVPROXY_DASH_PROXY !== '0');
   if (dashProxy.active) {
-    logger.info('dash', 'Live-DASH-Proxy aktiv (statisches Manifest + gepacte Segmente).');
+    logger.info('dash', 'Live-DASH-Proxy aktiv (statisches Manifest, verfügbare Segmente ohne Byte-Bremse).');
   }
   if (widevine.isConfigured()) {
     logger.info('widevine', `Widevine-Entschlüsselung aktiv (CDM: ${path.basename(widevine.deviceFile)}).`);

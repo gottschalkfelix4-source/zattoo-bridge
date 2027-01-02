@@ -47,10 +47,9 @@ export function buildFfmpegArgs(stream: ResolvedStream, options: FfmpegStartOpti
   const referer = stream.headers.Referer ?? stream.headers.referer;
   if (referer && !/[\r\n]/.test(referer)) headerLines.unshift(`Referer: ${referer}`);
   if (headerLines.length > 0) args.push('-headers', `${headerLines.join('\r\n')}\r\n`);
-  // Der Live-DASH-Proxy liefert ein statisches Manifest und paced die Segmente
-  // selbst (blockierend im Publikationstakt) – dann ist `-re` weder nötig noch
-  // hilfreich. Für alle anderen Live-Quellen (z. B. HLS) bleibt `-re` als
-  // Echtzeit-Bremse aktiv.
+  // Der Live-DASH-Proxy liefert ein statisches Manifest und wartet auf noch
+  // nicht veröffentlichte Segmente. Keine zusätzliche Eingabebremse; für
+  // andere Live-Quellen (z. B. HLS) bleibt `-re` aktiv.
   if (!stream.pacedExternally) args.push('-re');
   if (stream.decryptionKeys && stream.decryptionKeys.length > 0) {
     const keyDict = stream.decryptionKeys.map((entry) => `${entry.kid}=${entry.key}`).join(':');

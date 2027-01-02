@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
 import { AppError } from '../errors.js';
 import type { Logger } from '../util/logger.js';
 
@@ -27,8 +28,6 @@ export interface TemplateRuntime {
   initTemplate: string | null;
   timescale: number;
   durationSec: number;
-  /** Anzahl der ersten Segmentabrufe, die sofort (Prebuffer) ausgeliefert werden. */
-  prebufferRemaining: number;
   /** Zwischengespeicherte Init-Segmente je Repräsentation/Bandbreite. */
   initCache: Map<string, Buffer>;
 }
@@ -61,6 +60,7 @@ interface ManifestEntry {
   lastError: string | null;
   /** Session ist endgültig fehlgeschlagen (Token abgelaufen/CDN weg) → schneller Stream-Neustart. */
   fatal: boolean;
+  abort: AbortController;
 }
 
 export interface DashProxyDiagnostics {
@@ -253,8 +253,8 @@ function mediaPatternOf(templateUrl: string): string {
  *
  * FFmpeg liest dadurch ein gewöhnliches VOD-Manifest von Segment zu Segment.
  * Der Proxy liefert zukünftige Segmente erst aus, wenn sie beim Anbieter
- * verfügbar sind – so wird FFmpeg exakt im Publikationsrhythmus gepaced, ohne
- * Live-Rand-Wiederholungen, ohne `-re` und ohne übersprungene Segmente.
+ * verfügbar sind. Verfügbare Segmente werden sofort ausgeliefert: separate
+ * Byte-Bremsen für Audio und Video würden sich beim sequenziellen Lesen addieren.
  */
 export function buildStaticDashManifest(
   xml: string,
@@ -414,7 +414,6 @@ export function buildStaticDashManifest(
         initTemplate: initResolved,
         timescale,
         durationSec,
-        prebufferRemaining: Math.max(1, availableCount),
         initCache: new Map(),
       });
       summary.anchoredSegments = Math.max(summary.anchoredSegments, availableCount);
@@ -442,7 +441,7 @@ export function buildStaticDashManifest(
   return { manifest, templates, audioCodecs, summary };
 }
 
-/** Lokaler Proxy für Live-DASH: statisches Manifest + blockierende/paced Segmentauslieferung. */
+/** Lokaler Proxy für Live-DASH: statisches Manifest + Warten auf Segmentverfügbarkeit. */
 export class DashManifestProxy {
   private server: Server | null = null;
   private port: number | null = null;
@@ -503,6 +502,7 @@ export class DashManifestProxy {
       lastSuccessAt: new Date().toISOString(),
       lastError: null,
       fatal: false,
+      abort: new AbortController(),
     };
     this.entries.set(token, entry);
     this.logger.info(
@@ -516,7 +516,10 @@ export class DashManifestProxy {
   unregister(localUrl: string | undefined): void {
     if (!localUrl) return;
     const match = /\/dash\/([a-f0-9]+)\/manifest\.mpd/.exec(localUrl);
-    if (match?.[1]) this.entries.delete(match[1]);
+    if (match?.[1]) {
+      this.entries.get(match[1])?.abort.abort();
+      this.entries.delete(match[1]);
+    }
   }
 
   diagnostics(): DashProxyDiagnostics {
@@ -531,8 +534,10 @@ export class DashManifestProxy {
   }
 
   close(): void {
+    for (const entry of this.entries.values()) entry.abort.abort();
     this.entries.clear();
     if (this.server) {
+      this.server.closeAllConnections();
       this.server.close();
       this.server = null;
     }
@@ -543,7 +548,10 @@ export class DashManifestProxy {
   private cleanup(): void {
     const now = Date.now();
     for (const [token, entry] of this.entries) {
-      if (entry.expiresAt <= now) this.entries.delete(token);
+      if (entry.expiresAt <= now) {
+        entry.abort.abort();
+        this.entries.delete(token);
+      }
     }
   }
 
@@ -580,21 +588,20 @@ export class DashManifestProxy {
     mode: 'init' | 'segment',
   ): Promise<{ buffer: Buffer } | { failStatus: number }> {
     const deadline = Date.now() + (mode === 'init' ? 4000 : SEGMENT_WAIT_MS);
-    let first = true;
     let lastStatus = 0;
     while (!abort.signal.aborted) {
-      if (entry.fatal && !first) return { failStatus: 502 };
-      first = false;
+      if (entry.fatal) return { failStatus: 502 };
       try {
         const response = await fetch(url, {
           headers: { Accept: '*/*', ...headers },
           redirect: 'follow',
-          signal: AbortSignal.any([abort.signal, AbortSignal.timeout(SEGMENT_FETCH_TIMEOUT_MS)]),
+          signal: AbortSignal.any([abort.signal, AbortSignal.timeout(Math.max(1, Math.min(SEGMENT_FETCH_TIMEOUT_MS, deadline - Date.now())))]),
         });
         if (response.ok) {
           return { buffer: Buffer.from(await response.arrayBuffer()) };
         }
         lastStatus = response.status;
+        await response.body?.cancel();
         if (response.status === 401 || response.status === 403 || (response.status >= 400 && response.status < 500 && response.status !== 404 && response.status !== 408 && response.status !== 429)) {
           // Token abgelaufen oder ungültige Anfrage: schnell scheitern, damit der Stream neu aufgelöst wird.
           entry.fatal = true;
@@ -606,10 +613,7 @@ export class DashManifestProxy {
       }
       if (Date.now() >= deadline) break;
       const wait = mode === 'init' ? 200 : (lastStatus === 404 ? 150 : 400);
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, wait);
-        abort.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
-      });
+      await delay(Math.min(wait, Math.max(1, deadline - Date.now())), undefined, { signal: abort.signal });
     }
     if (lastStatus === 404 && mode === 'segment') {
       entry.fatal = true;
@@ -618,49 +622,11 @@ export class DashManifestProxy {
     return { failStatus: lastStatus && lastStatus >= 400 && lastStatus < 500 ? lastStatus : 504 };
   }
 
-  private async writePaced(res: ServerResponse, buffer: Buffer, paceMs: number, abort: AbortController): Promise<void> {
-    if (res.headersSent || res.destroyed) return;
-    res.writeHead(200, { 'Content-Type': 'video/iso.segment', 'Content-Length': buffer.length, 'Cache-Control': 'no-store' });
-    if (paceMs <= 0) {
-      res.end(buffer);
-      return;
-    }
-    const started = Date.now();
-    const step = Math.max(4096, Math.ceil(buffer.length / 40));
-    let sent = 0;
-    while (sent < buffer.length && !res.destroyed && !abort.signal.aborted) {
-      const elapsed = Date.now() - started;
-      const target = Math.min(buffer.length, Math.floor((buffer.length * elapsed) / paceMs) + step);
-      if (target > sent) {
-        const ok = res.write(buffer.subarray(sent, target));
-        sent = target;
-        if (!ok) {
-          await new Promise<void>((resolve) => {
-            const onDrain = (): void => { cleanup(); resolve(); };
-            const onClose = (): void => { abort.abort(); cleanup(); resolve(); };
-            const timer = setTimeout(() => { cleanup(); resolve(); }, 2000);
-            const cleanup = (): void => {
-              clearTimeout(timer);
-              res.off('drain', onDrain);
-              res.off('close', onClose);
-            };
-            res.on('drain', onDrain);
-            res.on('close', onClose);
-          });
-        }
-      }
-      if (sent >= buffer.length) break;
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, 40);
-        abort.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
-      });
-    }
-    if (!res.destroyed) res.end();
-  }
-
   private async handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const abort = new AbortController();
     res.on('close', () => abort.abort());
+    let sessionSignal: AbortSignal | undefined;
+    const onSessionAbort = (): void => { abort.abort(); res.destroy(); };
     const send = (status: number, body: string, contentType: string): void => {
       if (res.headersSent) {
         if (!res.writableEnded) res.end();
@@ -687,6 +653,8 @@ export class DashManifestProxy {
         send(404, 'DASH-Sitzung abgelaufen.\n', 'text/plain; charset=utf-8');
         return;
       }
+      sessionSignal = entry.abort.signal;
+      sessionSignal.addEventListener('abort', onSessionAbort, { once: true });
       const rest = baseMatch[2];
       if (rest === 'manifest.mpd') {
         entry.expiresAt = Date.now() + ENTRY_TTL_MS;
@@ -743,13 +711,12 @@ export class DashManifestProxy {
           return;
         }
         entry.expiresAt = Date.now() + ENTRY_TTL_MS;
-        let paceMs = 0;
-        if (template.prebufferRemaining > 0) {
-          template.prebufferRemaining -= 1;
-        } else {
-          paceMs = Math.max(0, Math.min(1800, Math.round(template.durationSec * 1000 * 0.9)));
-        }
-        await this.writePaced(res, result.buffer, paceMs, abort);
+        entry.lastSuccessAt = new Date().toISOString();
+        if (res.destroyed || abort.signal.aborted) return;
+        // Nur fehlende Segmente müssen warten. FFmpeg liest Audio/Video teilweise
+        // nacheinander; jede zusätzliche Übertragungsbremse senkt die Medienrate.
+        res.writeHead(200, { 'Content-Type': 'video/iso.segment', 'Content-Length': result.buffer.length, 'Cache-Control': 'no-store' });
+        res.end(req.method === 'HEAD' ? undefined : result.buffer);
         return;
       }
       send(404, 'Nicht gefunden.\n', 'text/plain; charset=utf-8');
@@ -757,6 +724,8 @@ export class DashManifestProxy {
       if (abort.signal.aborted) return;
       this.logger.warn('dash', `Proxy-Fehler: ${(error as Error).message}`);
       send(502, 'Proxy-Fehler.\n', 'text/plain; charset=utf-8');
+    } finally {
+      sessionSignal?.removeEventListener('abort', onSessionAbort);
     }
   }
 }

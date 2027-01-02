@@ -58,8 +58,8 @@ export class StreamService {
 
   /**
    * Leitet Live-DASH-Streams über den lokalen Proxy: Der liefert ein statisches,
-   * verankertes Manifest und paced die Segmente blockierend im Publikationstakt.
-   * FFmpeg liest dadurch lückenlos ohne Live-Rand-Loops (und ohne `-re`).
+   * verankertes Manifest und wartet auf noch nicht verfügbare Segmente.
+   * FFmpeg liest sequenziell ohne `-re` oder zusätzliche Byte-Bremse.
    * Schlägt die Registrierung fehl, wird auf die Original-URL (+ `-re`) zurückgefallen.
    */
   private async prepareStream(stream: ResolvedStream): Promise<ResolvedStream> {

@@ -91,7 +91,6 @@ describe('buildStaticDashManifest', () => {
     const t0 = templates.get('t0')!;
     expect(t0.mediaTemplate).toBe('https://cdn.example/live/media/chunk-$RepresentationID$-$Number%05d$.m4s');
     expect(t0.durationSec).toBe(2);
-    expect(t0.prebufferRemaining).toBe(3);
     expect(audioCodecs).toEqual(['ec-3']);
     expect(summary).toMatchObject({ mode: 'static-live-proxy', segmentTemplates: 2, convertedTemplates: 2, futureSegments: 100 });
   });
@@ -111,7 +110,6 @@ describe('buildStaticDashManifest', () => {
     expect(manifest).toContain('<SegmentTimeline><S t="10000000" d="2000000" r="2"/><S t="16000000" d="2000000" r="99"/></SegmentTimeline>');
     const t0 = templates.get('t0')!;
     expect(t0.mediaTemplate).toBe('https://cdn.example/live/chunk-$RepresentationID$-$Time$.m4s');
-    expect(t0.prebufferRemaining).toBe(3);
     expect(summary).toMatchObject({ segmentTimelines: 2, convertedTemplates: 0, anchoredSegments: 3 });
   });
 
@@ -160,6 +158,70 @@ describe('formatDashTemplate', () => {
 });
 
 describe('DashManifestProxy', () => {
+  it('liefert auch nach dem Startpuffer große Audio-/Videosegmente ohne additive Bremsen', async () => {
+    const body = Buffer.alloc(96 * 1024, 42);
+    let segments = 0;
+    const upstream = http.createServer((req, res) => {
+      if (req.url === '/manifest.mpd') {
+        res.end(liveDurationMpd(new Date(Date.now() - 20_000).toISOString()));
+      } else {
+        segments += 1;
+        res.end(body);
+      }
+    });
+    servers.push(upstream);
+    upstream.listen(0, '127.0.0.1');
+    await once(upstream, 'listening');
+    const proxy = new DashManifestProxy(new Logger(10, 'error'));
+    proxies.push(proxy);
+    const registration = await proxy.register(`http://127.0.0.1:${(upstream.address() as AddressInfo).port}/manifest.mpd`, {});
+    const base = registration.url.replace('/manifest.mpd', '');
+    const started = performance.now();
+    // FFmpegs DASH-Demuxer kann Ton/Bild nacheinander lesen. Auch das vierte
+    // Segmentpaar darf nicht für jede Spur eine volle Segmentdauer warten.
+    for (let number = 9; number < 14; number += 1) {
+      for (const [template, rep] of [['t0', 'v0'], ['t1', 'a0']]) {
+        const response = await fetch(`${base}/seg/${template}/${rep}/192000/${number}/${(number - 1) * 2_000_000}`);
+        expect(response.status).toBe(200);
+        expect(Buffer.from(await response.arrayBuffer()).equals(body)).toBe(true);
+      }
+    }
+    expect(segments).toBe(10);
+    expect(performance.now() - started).toBeLessThan(1500);
+    const head = await fetch(`${base}/seg/t0/v0/192000/14/26000000`, { method: 'HEAD' });
+    expect(head.headers.get('content-length')).toBe(String(body.length));
+    expect((await head.arrayBuffer()).byteLength).toBe(0);
+  }, 15_000);
+
+  it('bricht laufende Upstream-Abrufe beim Entfernen einer Sitzung ab', async () => {
+    let requested!: () => void;
+    const requestStarted = new Promise<void>((resolve) => { requested = resolve; });
+    let disconnected!: () => void;
+    const requestClosed = new Promise<void>((resolve) => { disconnected = resolve; });
+    const upstream = http.createServer((req, res) => {
+      if (req.url === '/manifest.mpd') {
+        res.end(liveDurationMpd(new Date(Date.now() - 20_000).toISOString()));
+      } else {
+        res.on('close', disconnected);
+        requested();
+        // Simuliert einen CDN-Abruf, der noch keine Antwort liefert.
+      }
+    });
+    servers.push(upstream);
+    upstream.listen(0, '127.0.0.1');
+    await once(upstream, 'listening');
+    const proxy = new DashManifestProxy(new Logger(10, 'error'));
+    proxies.push(proxy);
+    const registration = await proxy.register(`http://127.0.0.1:${(upstream.address() as AddressInfo).port}/manifest.mpd`, {});
+    const base = registration.url.replace('/manifest.mpd', '');
+    const response = fetch(`${base}/seg/t0/v0/600000/9/16000000`).catch((error: unknown) => error);
+    await requestStarted;
+    proxy.unregister(registration.url);
+    expect(await response).toBeInstanceOf(Error);
+    await requestClosed;
+    expect(proxy.diagnostics().entries).toHaveLength(0);
+  });
+
   it('liefert ein statisches Manifest, cached Init und wartet auf zukünftige Segmente', async () => {
     let segmentAvailable = false;
     let upstreamHeadersSeen: Record<string, string | string[] | undefined> = {};

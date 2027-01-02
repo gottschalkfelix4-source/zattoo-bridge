@@ -25,9 +25,9 @@ Eine lokale Anwendung, die ein **eigenes Zattoo-Abo** als **HDHomeRun-Netzwerktu
 - **Statistik-Dashboard:** Eigener Menüpunkt „Statistik“ mit Laufzeit, Streams gesamt/aktiv, Neustarts, übertragener Datenmenge, aktueller/Peak-Bandbreite, Bandbreiten- und Tuner-Verlauf der letzten Stunde als Diagramm, Top-Sendern, Tageswerten der letzten 30 Tage, System-/Quelleninfos inkl. Prozess-CPU-Auslastung (aktuell/Peak), Log-Level-Zählern und letzten Warnungen/Fehlern. Lifetime-Werte werden in `data/stats.json` persistiert.
 - **Diagnose & Betrieb:** Optionaler Token-Schutz nur für `/api/*`, Rate-Limit für Anmeldeversuche, rotierende Logdatei mit Download, `/metrics` für Prometheus, Backup/Restore der Einstellungen ohne Geheimnisse, automatische `config.json`-Migrationen und optionale HDHomeRun-UDP-Discovery.
 - **Stream-Stabilität:** Bricht FFmpeg mitten im Stream ab oder liefert es länger keine neuen Daten mehr (Stall-Watchdog, standardmäßig 20 s), löst die Bridge die Quelle neu auf und startet den Stream mit fortlaufendem MPEG-TS-Zeitstempel und Diskontinuitäts-Kennzeichnung neu – Spieler wiederholen so keine kurzen Abschnitte. Der erste Neustart erfolgt nach 250 ms, danach mit Backoff (1–30 s); nach 5 schnellen Fehlschlägen endet der Stream, damit der Client sauber neu verbindet. Restarts und Fehler erscheinen in `/api/status`.
-- **Live-DASH-Proxy (Loops/Lücken):** Live-DASH-Streams (MagentaTV/Zattoo) laufen über einen lokalen Proxy: Das Live-Manifest wird in ein **statisches, verankertes Manifest** mit großem Zukunfts-Zeitfenster umgewandelt; Init-Segmente werden gecacht, Segmentrequests blockieren bis das Segment beim Anbieter verfügbar ist und werden anschließend **byteweise im Segmenttakt (gepaced)** ausgeliefert. FFmpeg liest dadurch ein normales VOD-Manifest von Segment zu Segment im exakten Publikationsrhythmus – ohne `-re`, ohne Live-Rand-Loops, ohne übersprungene Segmente und ohne Backlog-Bursts (im Labor: 25 s Wiedergabe in 24 s Wandzeit, jedes Segment genau einmal, 0 Lücken, 0 DTS-Warnungen). Nach Ablauf des Zeitfensters startet die Bridge nahtlos mit frischem Manifest neu (Diskontinuität + fortlaufende Zeitstempel). Provider-Header (z. B. MagentaTV `CID`) setzt der Proxy bei allen Upstream-Abrufen; HLS-Streams erhalten weiterhin `seg_max_retry=20` und `-re` als Fallback.
+- **Live-DASH-Proxy:** Live-DASH-Streams (MagentaTV/Zattoo) laufen über einen lokalen Proxy mit statischem, verankertem Manifest und erweitertem Segmentfenster. Init-Segmente werden gecacht. Noch nicht verfügbare Segmente werden wiederholt angefragt; verfügbare Segmente werden **sofort ohne zusätzliche Byte-Bremse** ausgeliefert. Separate Bremsen für Audio und Video addierten sich beim sequenziellen Lesen und verursachten dauerhaft zu langsame Ausgabe (lokal mit E-AC3 5.1 reproduziert: 0,687× Echtzeit trotz lückenloser Zeitstempel). FFmpeg liest Proxy-Quellen ohne `-re`. Nach Ende des Fensters wird die Quelle erneut aufgelöst; unterbrechungsfreie Übergänge sind damit nicht garantiert. Provider-Header (z. B. MagentaTV `CID`) setzt der Proxy bei allen Upstream-Abrufen; HLS behält `seg_max_retry=20` und `-re`.
 - **Audio-Kompatibilität:** E-AC3/AC3-Audio (MagentaTV, 5.1) wird beim Remuxen zu **AAC stereo** transkodiert (Video bleibt `copy`), damit Jellyfin Web/Chrome und andere Browser Ton abspielen. AAC-Quellen werden unverändert durchgereicht.
-- **HDHomeRun-Emulation:** `discover.json` meldet ein nicht-transkodierendes Modell (`HDHR5-2US`, kein „HDTC“/EXTEND), damit Jellyfin nicht fälschlich Hardware-Transcoding (`?transcode=heavy`, angenommenes AAC) verwendet. Nach einem Update ggf. Jellyfin einmal neu starten, damit der Modell-Cache neu gelesen wird.
+- **HDHomeRun-Emulation:** `discover.json` meldet ein nicht-transkodierendes Modell (`HDHR5-2US`, kein „HDTC“/EXTEND). Bereits laufendes Jellyfin kann das alte Modell noch gespeichert haben und `?transcode=heavy` anfragen. Die Bridge liefert auch dann H.264/AAC; der Segmentgeschwindigkeits-Fix benötigt keinen Jellyfin-Neustart. Ein späterer Neustart kann den Modell-Cache aktualisieren.
 - Schwere Arbeiten (XMLTV-Erzeugung, gzip, EPG-Cache) laufen asynchron mit Event-Loop-Yields bzw. im libuv-Threadpool.
 - **Deutsche Weboberfläche** für Übersicht, Sender, EPG, HDHomeRun und Einstellungen – responsive, ohne externe CDN-Abhängigkeiten.
 - **Demo-Modus** mit synthetischen Sendern, EPG und Teststream, um Oberfläche und Endpunkte ohne Zattoo-Konto auszuprobieren.
@@ -356,7 +356,7 @@ Dieses Projekt ist kein offizielles Zattoo-Produkt. Die Nutzung erfolgt auf eige
 
 ```bash
 npm run typecheck        # TypeScript-Prüfung
-npm test                 # 115 automatisierte Tests (nur Mocks und Demo-Modus, keine echten Logins)
+npm test                 # 117 automatisierte Tests (nur Mocks und Demo-Modus, keine echten Logins)
 npm run build            # Produktions-Build nach dist/
 npm run dev              # Entwicklungsserver mit Neuladen
 ```
@@ -375,6 +375,23 @@ Die automatisierten Tests decken ab:
 - Quellenwechsel zur Laufzeit, Config-Migration und -Serialisierung, Qualitäts-Override pro Sender, Stream-Selbsttest, Backup/Restore, API-Token/Rate-Limit, Host-Allowlist, Logdatei/Download, Prometheus-Metriken und HDHomeRun-Discovery-Pakete
 
 Die Tests im Demo-Modus verwenden echtes FFmpeg. Der Live-Abruf von Senderliste und EPG gegen `zattoo.com` sowie Token/`hello` wurden während der Entwicklung mit der beobachteten API geprüft; ein vollständiger Live-Login mit einem kostenpflichtigen Konto ist nicht Teil der automatisierten Tests, da kein Testkonto hinterlegt ist.
+
+### Live-DASH-Dauertest
+
+```bash
+npm run build
+node scripts/verify-dash-live.mjs 180
+```
+
+Benötigt `ffmpeg` und `ffprobe` im PATH (alternativ `FFMPEG_BIN`/`FFPROBE_BIN`).
+Der Test erzeugt lokal ein synthetisches 50-fps-Testbild mit stummem E-AC3-5.1-Ton.
+Ein lokaler HTTP-Server veröffentlicht Segmente im Live-Takt, darunter ein verspätetes
+Segment. Die Bridge-Ausgabe wird zugleich mit Jellyfin-ähnlichen FFmpeg-Argumenten
+in HLS remuxt. Geprüft werden Dauergeschwindigkeit nach der Startphase, eindeutige
+Zeitstempel, Paketlücken, AAC stereo und HLS-Dauer. Konten oder Provider werden
+nicht kontaktiert. Ein optionaler zweiter Parameter legt den Ausgabeordner fest;
+`result.json` enthält Messwerte und Segmentabrufe. Dies ersetzt keinen
+Wiedergabetest im tatsächlichen Jellyfin-Webclient.
 
 ### Oberflächen-Tests und Screenshots
 
