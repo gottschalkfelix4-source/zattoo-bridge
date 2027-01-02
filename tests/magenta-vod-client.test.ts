@@ -19,6 +19,7 @@ function createClient(
   queue: Handler[],
   session: MagentaVodSessionSnapshot | null = null,
   liveSession: Magenta2LiveSession | null = null,
+  credentials: { email: string; password: string } | null = null,
 ) {
   const calls: Call[] = [];
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -38,6 +39,7 @@ function createClient(
     fetchImpl,
     loadSession: async () => session,
     getLiveSession: async () => liveSession,
+    getCredentials: async () => credentials,
     saveSession: async () => undefined,
   });
   return { client, calls };
@@ -253,5 +255,78 @@ describe('MagentaVodClient', () => {
       personaToken: 'live-persona',
       deviceId,
     });
+  });
+
+  it('sendet das Persona-Token nach dem Web-Login an Token- und Bootstrap-Endpunkte', async () => {
+    const html = (body: string): Response => new Response(body, {
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+    });
+    const queue: Handler[] = [
+      (call) => {
+        expect(call.url).toContain('/login?');
+        return html('loginRedirectUrl: "https://accounts.login.idm.telekom.com/factorx"');
+      },
+      (call) => {
+        expect(call.url).toContain('accounts.login.idm.telekom.com/factorx');
+        return html('<form action="https://accounts.login.idm.telekom.com/factorx?code=web-code&state=web-state"><input type="hidden" name="returnCode" value="web-code"></form>');
+      },
+      (call) => {
+        expect(call.method).toBe('POST');
+        return html('');
+      },
+      (call) => {
+        expect(call.url).toContain('/authenticate');
+        return jsonResponse({ userInfo: { personaToken: 'web-persona', userId: 'user-1' } });
+      },
+      (call) => {
+        expect(call.url).toContain('/get-tokens');
+        expect(call.headers.authorization).toBe('Basic web-persona');
+        return jsonResponse({ tokens: { VOD: { token: 'web-vod-token' } } });
+      },
+      (call) => {
+        expect(call.url).toContain('/bootstrap/iptv2015/v1/manifest');
+        expect(call.headers.authorization).toBe('Basic web-persona');
+        return jsonResponse({ sts: { deviceToken: 'web-device-token' } });
+      },
+    ];
+    const { client, calls } = createClient(queue, null, null, {
+      email: 'user@example.de',
+      password: 'secret',
+    });
+    const session = await client.ensureSession();
+    expect(session).toMatchObject({
+      deviceToken: 'web-device-token',
+      tAuth: 'web-vod-token',
+      vodToken: 'web-vod-token',
+      personaToken: 'web-persona',
+      userId: 'user-1',
+    });
+    expect(calls).toHaveLength(6);
+    expect(calls[4]?.headers.authorization).toBe('Basic web-persona');
+    expect(calls[5]?.headers.authorization).toBe('Basic web-persona');
+  });
+
+  it('übernimmt eine kurze Live-TV-Geräte-ID unverändert', async () => {
+    const deviceId = '070E5ED8';
+    const queue: Handler[] = [
+      (call) => {
+        expect(call.url).toContain('/get-tokens');
+        expect(call.headers['device-id']).toBe(deviceId);
+        return jsonResponse({ tokens: { VOD: { token: 'live-vod-token' } } });
+      },
+      (call) => {
+        expect(call.url).toContain('/bootstrap/iptv2015/v1/manifest');
+        expect(call.url).toContain(`deviceId=${deviceId}`);
+        return jsonResponse({ sts: { deviceToken: 'live-device-token' } });
+      },
+    ];
+    const { client } = createClient(queue, null, {
+      personaToken: 'live-persona',
+      deviceId,
+      sessionId: 'live-session',
+    });
+    const session = await client.ensureSession();
+    expect(session.deviceId).toBe(deviceId);
   });
 });

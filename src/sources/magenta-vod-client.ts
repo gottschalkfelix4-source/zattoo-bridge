@@ -685,10 +685,14 @@ export class MagentaVodClient {
     const personaToken = firstString(userInfo, ['personaToken']) || firstString(authenticate, ['personaToken']);
     const userId = firstString(userInfo, ['userId']) || firstString(authenticate, ['userId']);
     if (!personaToken) throw new AppError('MAGENTA_VOD_LOGIN', 'Der Telekom-Login lieferte kein Persona-Token.', 401);
+    const authenticatedHeaders = {
+      ...sessionHeaders,
+      Authorization: `Basic ${personaToken}`,
+    };
 
     const tokensPayload = await this.requestJson(`${SSO2_BASE}/get-tokens`, {
       method: 'POST',
-      headers: sessionHeaders,
+      headers: authenticatedHeaders,
       body: JSON.stringify({ scopes: ['EPG', 'VOD'] }),
     });
     const tokens = isObject(tokensPayload) && isObject(tokensPayload.tokens) ? tokensPayload.tokens : {};
@@ -696,7 +700,9 @@ export class MagentaVodClient {
     if (!vodToken) throw new AppError('MAGENTA_VOD_LOGIN', 'Für die Mediathek wurde kein VOD-Token ausgestellt.', 401);
 
     const bootstrapUrl = `${VOD_BOOTSTRAP_URL}?model=WEB-MTV&deviceId=${encodeURIComponent(this.deviceId)}&appname=vod&appVersion=1792&firmware=Windows+10&runtimeVersion=Mozilla%2F5.0&duid=${encodeURIComponent(this.deviceId)}%7Cresolution%3Dhdr&$redirect=false`;
-    const bootstrapPayload = await this.requestJson(bootstrapUrl);
+    const bootstrapPayload = await this.requestJson(bootstrapUrl, {
+      headers: authenticatedHeaders,
+    });
     const bootstrap = isObject(bootstrapPayload) ? bootstrapPayload : {};
     const sts = isObject(bootstrap.sts) ? bootstrap.sts : {};
     const deviceToken = firstString(sts, ['deviceToken']) || firstString(bootstrap, ['deviceToken']);
@@ -726,9 +732,10 @@ export class MagentaVodClient {
   }
 
   private async doLiveLogin(live: Magenta2LiveSession): Promise<MagentaVodSessionSnapshot> {
-    const deviceId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(live.deviceId)
-      ? live.deviceId
-      : this.deviceId;
+    // Die Live-TV-Session kann eine kurze Geräte-ID (z. B. 070E5ED8)
+    // enthalten. Sie muss unverändert übernommen werden; eine neue UUID
+    // würde Session und Geräte-Token der Live-TV-Anmeldung invalidieren.
+    const deviceId = live.deviceId.trim() || this.deviceId;
     const sessionId = live.sessionId || randomUUID();
     const tokensPayload = await this.requestJson(`${SSO2_BASE}/get-tokens`, {
       method: 'POST',
