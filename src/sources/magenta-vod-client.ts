@@ -143,8 +143,16 @@ function hiddenForm(html: string, pageUrl: string): { action: string; fields: Re
     }
   }
   if (Object.keys(fields).length === 0 && !actionMatch) return null;
+  const action = actionMatch ? decodeHtml(actionMatch[1]!) : pageUrl;
+  let resolvedAction = action;
+  try {
+    resolvedAction = new URL(action, pageUrl).toString();
+  } catch {
+    // Bei einer ungültigen Action bleibt der bisherige Wert erhalten;
+    // der folgende Request erzeugt dann eine klare Protocol-/Network-Meldung.
+  }
   return {
-    action: actionMatch ? decodeHtml(actionMatch[1]!) : pageUrl,
+    action: resolvedAction,
     fields,
   };
 }
@@ -549,10 +557,22 @@ export class MagentaVodClient {
     const location = response.headers.get('location');
     if (response.status >= 300 && response.status < 400 && location) {
       const nextUrl = new URL(location, url).toString();
-      return this.request(nextUrl, { method: 'GET', headers: {} }, depth + 1);
+      // Auch redirected Telekom-Endpunkte erwarten Device-, Session- und
+      // Authorization-Header. Sie dürfen beim Follow nicht verloren gehen.
+      return this.request(nextUrl, { method: 'GET', headers }, depth + 1);
     }
     if (!response.ok) {
-      throw new AppError('MAGENTA_VOD_HTTP', `MagentaTV antwortet mit HTTP ${response.status}.`, response.status === 401 || response.status === 403 ? 401 : 502, true);
+      const target = new URL(url);
+      const endpoint = `${target.origin}${target.pathname}`;
+      const challenge = response.headers.get('www-authenticate');
+      const detail = (await response.text().catch(() => '')).trim().slice(0, 300);
+      const suffix = [challenge, detail].filter(Boolean).join(' ');
+      throw new AppError(
+        'MAGENTA_VOD_HTTP',
+        `MagentaTV antwortet mit HTTP ${response.status} (${endpoint}).${suffix ? ` ${suffix}` : ''}`,
+        response.status === 401 || response.status === 403 ? 401 : 502,
+        true,
+      );
     }
     return { response, url };
   }
@@ -623,7 +643,15 @@ export class MagentaVodClient {
   private async doLogin(email: string, password: string): Promise<MagentaVodSessionSnapshot> {
     const returnUrl = 'https://web.magentatv.de/authn';
     const loginUrl = `${SSO2_BASE}/login?clientId=FTV_OTT_DT&returnUrl=${encodeURIComponent(returnUrl)}`;
-    const login = await this.request(loginUrl);
+    const sessionId = randomUUID();
+    const sessionHeaders = {
+      'Content-Type': 'application/json',
+      'Device-Id': this.deviceId,
+      'Session-Id': sessionId,
+      'Application-Id': 'ngtv',
+      Referer: 'https://web.magentatv.de/',
+    };
+    const login = await this.request(loginUrl, { headers: sessionHeaders });
     const loginHtml = await login.response.text();
     const redirectUrl = extractLoginRedirect(loginHtml);
     let oidc = login;
@@ -664,14 +692,6 @@ export class MagentaVodClient {
     }
     if (!codeState) throw new AppError('MAGENTA_VOD_LOGIN', 'Der Telekom-Web-Login konnte nicht abgeschlossen werden. Bitte erneut versuchen.', 401);
 
-    const sessionId = randomUUID();
-    const sessionHeaders = {
-      'Content-Type': 'application/json',
-      'Device-Id': this.deviceId,
-      'Session-Id': sessionId,
-      'Application-Id': 'ngtv',
-      Referer: 'https://web.magentatv.de/',
-    };
     const authenticate = await this.requestJson(`${SSO2_BASE}/authenticate`, {
       method: 'POST',
       headers: sessionHeaders,

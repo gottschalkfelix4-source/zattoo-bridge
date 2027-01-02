@@ -265,14 +265,18 @@ describe('MagentaVodClient', () => {
     const queue: Handler[] = [
       (call) => {
         expect(call.url).toContain('/login?');
+        expect(call.headers['application-id']).toBe('ngtv');
+        expect(call.headers['device-id']).toBeTruthy();
+        expect(call.headers['session-id']).toBeTruthy();
         return html('loginRedirectUrl: "https://accounts.login.idm.telekom.com/factorx"');
       },
       (call) => {
         expect(call.url).toContain('accounts.login.idm.telekom.com/factorx');
-        return html('<form action="https://accounts.login.idm.telekom.com/factorx?code=web-code&state=web-state"><input type="hidden" name="returnCode" value="web-code"></form>');
+        return html('<form action="/factorx?code=web-code&state=web-state"><input type="hidden" name="returnCode" value="web-code"></form>');
       },
       (call) => {
         expect(call.method).toBe('POST');
+        expect(call.url).toBe('https://accounts.login.idm.telekom.com/factorx?code=web-code&state=web-state');
         return html('');
       },
       (call) => {
@@ -328,5 +332,27 @@ describe('MagentaVodClient', () => {
     });
     const session = await client.ensureSession();
     expect(session.deviceId).toBe(deviceId);
+  });
+
+  it('behält TAuth- und Geräte-Header beim Follow von Redirects', async () => {
+    const session: MagentaVodSessionSnapshot = {
+      deviceToken: 'device-token',
+      tAuth: 'vod-token',
+      vodToken: 'vod-token',
+      deviceId: 'A1B2C3D4',
+    };
+    const queue: Handler[] = [
+      () => new Response('', { status: 302, headers: { location: 'https://tvhubs.test/player-next' } }),
+      (call) => {
+        expect(call.url).toBe('https://tvhubs.test/player-next');
+        expect(call.headers.authorization).toBe('TAuth realm="ngtvvod",tauth_token="vod-token"');
+        expect(call.headers['x-device-authorization']).toBe('TAuth realm="device",device_token="device-token"');
+        return jsonResponse({
+          streams: [{ streamingUrl: 'https://cdn.test/movie.mpd', format: 'MPEG-DASH', drm: 'widevine' }],
+        });
+      },
+    ];
+    const { client } = createClient(queue, session);
+    await client.resolveStream('movie-1');
   });
 });
